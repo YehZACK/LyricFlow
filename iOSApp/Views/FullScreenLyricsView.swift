@@ -93,6 +93,8 @@ struct FullScreenLyricsView: View {
             .ignoresSafeArea()
         }
         .onAppear {
+            coordinator.forceSyncNow()
+            coordinator.refreshAppleMusicPlaybackModes()
             withAnimation(.easeInOut(duration: 13).repeatForever(autoreverses: true)) {
                 meshPhase.toggle()
             }
@@ -189,6 +191,23 @@ struct FullScreenLyricsView: View {
                             endPoint: .bottom
                         )
                     )
+                    .onAppear {
+                        coordinator.forceSyncNow()
+                        if let idx = coordinator.activeLineIndex {
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.34))
+                        }
+                    }
+                    .task(id: doc.id) {
+                        coordinator.forceSyncNow()
+                        if let idx = coordinator.activeLineIndex {
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.34))
+                        }
+                        try? await Task.sleep(nanoseconds: 90_000_000)
+                        coordinator.forceSyncNow()
+                        if let idx = coordinator.activeLineIndex {
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.34))
+                        }
+                    }
                     .onChange(of: coordinator.activeLineIndex) { _, newIdx in
                         if let newIdx {
                             withAnimation(.spring(response: 0.62, dampingFraction: 0.84)) {
@@ -254,6 +273,61 @@ struct FullScreenLyricsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            // Apple Music 2-way synced Shuffle & Repeat pills
+            if coordinator.selectedSource == .appleMusic {
+                HStack(spacing: 12) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
+                            coordinator.toggleShuffle()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("隨機播放")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(coordinator.isShuffleEnabled ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(
+                            coordinator.isShuffleEnabled
+                                ? AnyShapeStyle(Color.white.opacity(0.88))
+                                : AnyShapeStyle(Color.clear),
+                            in: Capsule()
+                        )
+                    }
+                    .lfLiquidGlass(in: Capsule())
+                    .buttonStyle(.plain)
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
+                            coordinator.cycleRepeatMode()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: coordinator.repeatMode == .one ? "repeat.1" : "repeat")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(coordinator.repeatMode == .one ? "單曲重複" : (coordinator.repeatMode == .all ? "列表重複" : "重複播放"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(coordinator.repeatMode != .off ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(
+                            coordinator.repeatMode != .off
+                                ? AnyShapeStyle(Color.white.opacity(0.88))
+                                : AnyShapeStyle(Color.clear),
+                            in: Capsule()
+                        )
+                    }
+                    .lfLiquidGlass(in: Capsule())
+                    .buttonStyle(.plain)
+                }
+            }
 
             // Separated Liquid Glass Control Row: [Translation]  [Prev | Play/Pause | Next]  [More]
             HStack(spacing: 14) {

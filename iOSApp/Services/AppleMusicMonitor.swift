@@ -3,15 +3,43 @@ import MediaPlayer
 import MusicKit
 import UIKit
 
-/// Monitors system Apple Music playback and immediately recalculates the Anchor Clock on every state change.
+public enum PlaybackRepeatMode: String, Sendable, Equatable {
+    case off
+    case all
+    case one
+}
+
+/// Monitors system Apple Music playback and provides 2-way synced Shuffle & Repeat controls.
 @MainActor
 public final class AppleMusicMonitor {
     public var onSnapshot: ((PlaybackSnapshot?) -> Void)?
     public var onArtwork: ((UIImage?) -> Void)?
+    public var onPlaybackModesChanged: ((Bool, PlaybackRepeatMode) -> Void)?
+
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var observers: [NSObjectProtocol] = []
 
     public init() {}
+
+    public var currentShuffleEnabled: Bool {
+        switch player.shuffleMode {
+        case .songs, .albums:
+            return true
+        default:
+            return false
+        }
+    }
+
+    public var currentRepeatMode: PlaybackRepeatMode {
+        switch player.repeatMode {
+        case .one:
+            return .one
+        case .all:
+            return .all
+        default:
+            return .off
+        }
+    }
 
     public func requestAuthorization() async -> Bool {
         let status = await MusicAuthorization.request()
@@ -28,7 +56,10 @@ public final class AppleMusicMonitor {
             object: player,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.emitSnapshot() }
+            Task { @MainActor in
+                self?.emitSnapshot()
+                self?.syncPlaybackModes()
+            }
         }
 
         let stateObs = center.addObserver(
@@ -36,11 +67,26 @@ public final class AppleMusicMonitor {
             object: player,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.emitSnapshot() }
+            Task { @MainActor in
+                self?.emitSnapshot()
+                self?.syncPlaybackModes()
+            }
         }
 
-        observers = [itemObs, stateObs]
+        let fgObs = center.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.emitSnapshot()
+                self?.syncPlaybackModes()
+            }
+        }
+
+        observers = [itemObs, stateObs, fgObs]
         emitSnapshot()
+        syncPlaybackModes()
     }
 
     public func stop() {
@@ -49,11 +95,16 @@ public final class AppleMusicMonitor {
         player.endGeneratingPlaybackNotifications()
     }
 
+    public func syncPlaybackModes() {
+        onPlaybackModesChanged?(currentShuffleEnabled, currentRepeatMode)
+    }
+
     public func emitSnapshot() {
         guard let item = player.nowPlayingItem,
               let title = item.title, !title.isEmpty else {
             onSnapshot?(nil)
             onArtwork?(nil)
+            syncPlaybackModes()
             return
         }
 
@@ -73,6 +124,7 @@ public final class AppleMusicMonitor {
         let img = item.artwork?.image(at: CGSize(width: 480, height: 480))
         onArtwork?(img)
         onSnapshot?(snapshot)
+        syncPlaybackModes()
     }
 
     public func togglePlayPause() {
@@ -85,4 +137,34 @@ public final class AppleMusicMonitor {
 
     public func nextTrack() { player.skipToNextItem() }
     public func previousTrack() { player.skipToPreviousItem() }
+
+    public func toggleShuffle() {
+        let nextEnabled = !currentShuffleEnabled
+        player.shuffleMode = nextEnabled ? .songs : .off
+        onPlaybackModesChanged?(nextEnabled, currentRepeatMode)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            self?.syncPlaybackModes()
+        }
+    }
+
+    public func cycleRepeatMode() {
+        let nextMode: PlaybackRepeatMode
+        switch currentRepeatMode {
+        case .off:
+            player.repeatMode = .all
+            nextMode = .all
+        case .all:
+            player.repeatMode = .one
+            nextMode = .one
+        case .one:
+            player.repeatMode = .none
+            nextMode = .off
+        }
+        onPlaybackModesChanged?(currentShuffleEnabled, nextMode)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            self?.syncPlaybackModes()
+        }
+    }
 }

@@ -24,6 +24,8 @@ public final class AppCoordinator {
     public var trackOffsetMs: Double = 0
     public var isMarkedInstrumental: Bool = false
     public var isFavorite: Bool = false
+    public var isShuffleEnabled: Bool = false
+    public var repeatMode: PlaybackRepeatMode = .off
     public var artworkImage: UIImage?
     public var artworkPalette: ArtworkPalette = .fallback
 
@@ -49,6 +51,7 @@ public final class AppCoordinator {
     private var pauseDismissTask: Task<Void, Never>?
     private var lastLoadedTrackKey: String?
     private var routeObserver: NSObjectProtocol?
+    private var modeSyncTickCounter: Int = 0
 
     public init() {
         self.currentRoute = syncClock.currentAudioRoute()
@@ -165,6 +168,25 @@ public final class AppCoordinator {
         }
     }
 
+    public func toggleShuffle() {
+        guard selectedSource == .appleMusic else { return }
+        appleMusic.toggleShuffle()
+    }
+
+    public func cycleRepeatMode() {
+        guard selectedSource == .appleMusic else { return }
+        appleMusic.cycleRepeatMode()
+    }
+
+    public func refreshAppleMusicPlaybackModes() {
+        guard selectedSource == .appleMusic else { return }
+        appleMusic.syncPlaybackModes()
+    }
+
+    public func forceSyncNow() {
+        tickSync()
+    }
+
     public func toggleFavorite() {
         isFavorite.toggle()
         saveCurrentTrackPreference()
@@ -200,6 +222,11 @@ public final class AppCoordinator {
         appleMusic.onArtwork = { [weak self] img in
             guard let self else { return }
             self.applyArtwork(img)
+        }
+        appleMusic.onPlaybackModesChanged = { [weak self] shuffle, rep in
+            guard let self else { return }
+            if self.isShuffleEnabled != shuffle { self.isShuffleEnabled = shuffle }
+            if self.repeatMode != rep { self.repeatMode = rep }
         }
         spotify.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
         shazam.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
@@ -360,6 +387,13 @@ public final class AppCoordinator {
     }
 
     private func tickSync() {
+        if selectedSource == .appleMusic {
+            modeSyncTickCounter += 1
+            if modeSyncTickCounter >= 10 {
+                modeSyncTickCounter = 0
+                appleMusic.syncPlaybackModes()
+            }
+        }
         guard let snap = snapshot, let doc = lyrics, !doc.lines.isEmpty else { return }
         let newIndex = syncClock.activeLineIndex(
             in: doc,
