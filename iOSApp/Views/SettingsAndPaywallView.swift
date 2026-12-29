@@ -203,89 +203,160 @@ struct SettingsAndPaywallView: View {
 
 private struct GeneralSettingsDetailView: View {
     @Environment(AppCoordinator.self) private var coordinator
+    @State private var cacheAlertMessage: String?
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(spacing: 14) {
-                    HStack {
-                        Text("目前輸出裝置")
-                            .font(.system(size: 15))
+        @Bindable var coord = coordinator
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                // Card 1: 全域歌詞延遲 + 為 CarPlay 單獨設定延遲
+                VStack(alignment: .leading, spacing: 6) {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("全域歌詞延遲")
+                                .font(.system(size: 16, weight: .regular))
+                                .foregroundStyle(.white)
+                            Spacer()
+                            Text("\(Int(coordinator.globalOffsetMs))ms")
+                                .font(.system(size: 15, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.75))
+                                .padding(.trailing, 8)
+                            Stepper("", value: $coord.globalOffsetMs, in: -3000...3000, step: 50)
+                                .labelsHidden()
+                                .colorScheme(.dark)
+                        }
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 18)
+
+                        Divider().overlay(Color.white.opacity(0.08))
+
+                        Toggle("為 CarPlay 單獨設定延遲", isOn: $coord.separateCarPlayOffset)
+                            .font(.system(size: 16, weight: .regular))
                             .foregroundStyle(.white)
-                        Spacer()
-                        Text(coordinator.currentRoute.displayName)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(LFDesign.accent)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(LFDesign.accent.opacity(0.15), in: Capsule())
-                    }
+                            .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 18)
 
-                    Divider().overlay(Color.white.opacity(0.08))
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("裝置延遲偏移")
-                                .font(.system(size: 15))
-                                .foregroundStyle(.white)
-                            Spacer()
-                            Text("\(Int(coordinator.currentRoute.offsetMilliseconds)) ms")
-                                .font(.system(size: 14, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.60))
+                        if coordinator.separateCarPlayOffset {
+                            Divider().overlay(Color.white.opacity(0.08))
+                            HStack {
+                                Text("CarPlay 延遲")
+                                    .font(.system(size: 15, weight: .regular))
+                                    .foregroundStyle(.white.opacity(0.88))
+                                Spacer()
+                                Text("\(Int(coordinator.carPlayOffsetMs))ms")
+                                    .font(.system(size: 14, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.70))
+                                    .padding(.trailing, 8)
+                                Stepper("", value: $coord.carPlayOffsetMs, in: -3000...3000, step: 50)
+                                    .labelsHidden()
+                                    .colorScheme(.dark)
+                            }
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 18)
                         }
-                        Slider(
-                            value: Binding(
-                                get: { coordinator.currentRoute.offsetMilliseconds },
-                                set: { coordinator.updateRouteOffset($0) }
-                            ),
-                            in: -3000...3000,
-                            step: 50
-                        )
-                        .tint(LFDesign.accent)
                     }
+                    .background(cardBackground)
 
-                    Divider().overlay(Color.white.opacity(0.08))
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("單曲微調（永久記住）")
-                                .font(.system(size: 15))
-                                .foregroundStyle(.white)
-                            Spacer()
-                            Text("\(Int(coordinator.trackOffsetMs)) ms")
-                                .font(.system(size: 14, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.60))
-                        }
-                        Slider(
-                            value: Binding(
-                                get: { coordinator.trackOffsetMs },
-                                set: { coordinator.updateTrackOffset($0) }
-                            ),
-                            in: -3000...3000,
-                            step: 50
-                        )
-                        .tint(LFDesign.accent)
-                    }
+                    footerText("全域延遲會作用到所有歌詞，並與歌詞單獨設定的延遲疊加")
                 }
-                .padding(18)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
-                )
 
-                Text("連線 CarPlay 或藍牙耳機時會自動記憶並切換對應的延遲偏移值。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(.horizontal, 12)
+                // Card 2: 強制關閉逐字歌詞
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("強制關閉逐字歌詞", isOn: $coord.disableWordByWord)
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundStyle(.white)
+                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 18)
+                        .background(cardBackground)
+
+                    footerText("所有歌詞都不顯示逐字歌詞效果")
+                }
+
+                // Card 3: 預設開啟全螢幕歌詞
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("預設開啟全螢幕歌詞", isOn: $coord.openFullScreenOnLaunch)
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundStyle(.white)
+                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 18)
+                        .background(cardBackground)
+
+                    footerText("冷啟動本應用程式時預設開啟全螢幕歌詞頁")
+                }
+
+                // Card 4: 顯示繁體中文
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("顯示繁體中文", isOn: $coord.convertSimplifiedToTraditional)
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundStyle(.white)
+                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 18)
+                        .background(cardBackground)
+
+                    footerText("把簡體中文歌詞轉換為繁體中文歌詞顯示")
+                }
+
+                // Card 5: 清除歌詞快取
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        let count = coordinator.clearLyricsCache()
+                        cacheAlertMessage = count > 0
+                            ? "已清除 \(count) 首歌曲的歌詞快取，將自動重新下載最新歌詞。"
+                            : "目前已無自動快取的歌詞文件。"
+                    } label: {
+                        Text("清除歌詞快取")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color(red: 0.18, green: 0.56, blue: 1.0))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 14)
+                            .padding(.horizontal, 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .background(cardBackground)
+
+                    footerText("清除自動快取的歌詞文件，該操作不會清空你手動設定的偏好")
+                }
             }
             .padding(.horizontal, 18)
-            .padding(.top, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 32)
         }
         .background(Color.black.ignoresSafeArea())
         .navigationTitle("一般設定")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.black, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .alert("清除歌詞快取", isPresented: Binding(
+            get: { cacheAlertMessage != nil },
+            set: { if !$0 { cacheAlertMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(cacheAlertMessage ?? "")
+        }
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.6)
+            )
+    }
+
+    private func footerText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .regular))
+            .foregroundStyle(.white.opacity(0.45))
+            .padding(.horizontal, 14)
+            .lineSpacing(2)
     }
 }
 

@@ -526,7 +526,7 @@ struct FullScreenLyricsView: View {
     private var lyricsScrollCanvas: some View {
         Group {
             if let doc = coordinator.lyrics, !doc.lines.isEmpty {
-                let totalOffsetMs = coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds
+                let totalOffsetMs = coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: 26) {
@@ -553,7 +553,9 @@ struct FullScreenLyricsView: View {
                                     offsetMs: totalOffsetMs,
                                     baseFontSize: baseFontSize,
                                     showTranslation: coordinator.showTranslation,
-                                    isBrowsing: isUserScrollingLyrics
+                                    isBrowsing: isUserScrollingLyrics,
+                                    disableWordByWord: coordinator.disableWordByWord,
+                                    convertToTraditional: coordinator.convertSimplifiedToTraditional
                                 )
                                 .contentShape(Rectangle())
                                 .onTapGesture {
@@ -986,6 +988,8 @@ private struct BeautifulLyricRow: View {
     let baseFontSize: CGFloat
     let showTranslation: Bool
     let isBrowsing: Bool
+    let disableWordByWord: Bool
+    let convertToTraditional: Bool
 
     private var isBackgroundVocal: Bool {
         let t = line.text.trimmingCharacters(in: .whitespaces)
@@ -1056,7 +1060,7 @@ private struct BeautifulLyricRow: View {
         let textAlignment: TextAlignment = isBackgroundVocal ? .trailing : .leading
 
         VStack(alignment: rowAlignment, spacing: 6) {
-            if isActive, !line.words.isEmpty, let snapshot {
+            if isActive, !disableWordByWord, !line.words.isEmpty, let snapshot {
                 // Exact syllable-level sweep ONLY when the lyric source provides real word timestamps
                 TimelineView(.animation(paused: !snapshot.isPlaying)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
@@ -1068,7 +1072,7 @@ private struct BeautifulLyricRow: View {
                     )
                 }
             } else {
-                Text(line.text)
+                Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(line.text) : line.text)
                     .font(.system(size: fontSize, weight: .bold))
                     .tracking(-0.35)
                     .foregroundStyle(.white.opacity(targetOpacity))
@@ -1078,7 +1082,7 @@ private struct BeautifulLyricRow: View {
             }
 
             if showTranslation, let trans = line.translatedText, !trans.isEmpty {
-                Text(trans)
+                Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(trans) : trans)
                     .font(.system(size: max(13, fontSize * 0.52), weight: .medium))
                     .foregroundStyle(.white.opacity(isActive ? 0.76 : targetOpacity * 0.72))
                     .multilineTextAlignment(textAlignment)

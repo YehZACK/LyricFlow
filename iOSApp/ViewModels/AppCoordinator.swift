@@ -22,6 +22,24 @@ public final class AppCoordinator {
     // Route & Track Offset State
     public var currentRoute: AudioRouteProfile
     public var trackOffsetMs: Double = 0
+    public var globalOffsetMs: Double = UserDefaults.standard.double(forKey: "lf_globalOffsetMs") {
+        didSet { UserDefaults.standard.set(globalOffsetMs, forKey: "lf_globalOffsetMs"); syncSharedStore() }
+    }
+    public var separateCarPlayOffset: Bool = UserDefaults.standard.bool(forKey: "lf_separateCarPlayOffset") {
+        didSet { UserDefaults.standard.set(separateCarPlayOffset, forKey: "lf_separateCarPlayOffset"); syncSharedStore() }
+    }
+    public var carPlayOffsetMs: Double = UserDefaults.standard.double(forKey: "lf_carPlayOffsetMs") {
+        didSet { UserDefaults.standard.set(carPlayOffsetMs, forKey: "lf_carPlayOffsetMs"); syncSharedStore() }
+    }
+    public var disableWordByWord: Bool = UserDefaults.standard.bool(forKey: "lf_disableWordByWord") {
+        didSet { UserDefaults.standard.set(disableWordByWord, forKey: "lf_disableWordByWord") }
+    }
+    public var openFullScreenOnLaunch: Bool = UserDefaults.standard.bool(forKey: "lf_openFullScreenOnLaunch") {
+        didSet { UserDefaults.standard.set(openFullScreenOnLaunch, forKey: "lf_openFullScreenOnLaunch") }
+    }
+    public var convertSimplifiedToTraditional: Bool = (UserDefaults.standard.object(forKey: "lf_convertSimpToTrad") as? Bool ?? true) {
+        didSet { UserDefaults.standard.set(convertSimplifiedToTraditional, forKey: "lf_convertSimpToTrad") }
+    }
     public var isMarkedInstrumental: Bool = false
     public var isFavorite: Bool = false
     public var isShuffleEnabled: Bool = false
@@ -189,6 +207,34 @@ public final class AppCoordinator {
     public func refreshAppleMusicPlaybackModes() {
         guard selectedSource == .appleMusic else { return }
         appleMusic.syncPlaybackModes()
+    }
+
+    public var effectiveGlobalAndRouteOffsetMs: Double {
+        let isCarPlay = currentRoute.displayName.localizedCaseInsensitiveContains("carplay")
+        let routeMs = (isCarPlay && separateCarPlayOffset) ? carPlayOffsetMs : currentRoute.offsetMilliseconds
+        return globalOffsetMs + routeMs
+    }
+
+    public func clearLyricsCache() -> Int {
+        guard let context = modelContext else { return 0 }
+        let descriptor = FetchDescriptor<TrackPreference>()
+        guard let all = try? context.fetch(descriptor) else { return 0 }
+        var cleared = 0
+        for pref in all {
+            if pref.cachedLyricsJSON != nil {
+                pref.cachedLyricsJSON = nil
+                cleared += 1
+            }
+        }
+        try? context.save()
+        lastLoadedTrackKey = nil
+        lyrics = nil
+        candidateLyrics = []
+        activeLineIndex = nil
+        if let snap = snapshot {
+            handleSnapshot(snap)
+        }
+        return cleared
     }
 
     public func forceSyncNow() {
@@ -459,7 +505,7 @@ public final class AppCoordinator {
             in: doc,
             snapshot: snap,
             trackOffsetMs: trackOffsetMs + defaultLeadOffsetMs,
-            routeOffsetMs: currentRoute.offsetMilliseconds
+            routeOffsetMs: effectiveGlobalAndRouteOffsetMs
         )
         if newIndex != activeLineIndex {
             activeLineIndex = newIndex
@@ -486,7 +532,7 @@ public final class AppCoordinator {
             }
             return doc.lines.first
         }()
-        let pos = snap.currentPosition(offsetMs: trackOffsetMs + currentRoute.offsetMilliseconds + defaultLeadOffsetMs)
+        let pos = snap.currentPosition(offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs)
         let progress = snap.duration > 0 ? min(1, max(0, pos / snap.duration)) : 0
 
         let state = LyricActivityAttributes.ContentState(
@@ -513,7 +559,7 @@ public final class AppCoordinator {
         SharedStore.saveState(
             snapshot: snapshot,
             lyrics: lyrics,
-            totalOffsetMs: trackOffsetMs + currentRoute.offsetMilliseconds + defaultLeadOffsetMs,
+            totalOffsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs,
             showTranslation: showTranslation
         )
     }

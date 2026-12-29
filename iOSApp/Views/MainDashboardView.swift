@@ -89,6 +89,7 @@ struct MainDashboardView: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var showFullScreen = false
+    @State private var didAutoOpenFullScreen = false
     @State private var showSearchSheet = false
     @State private var showSettings = false
     @State private var showShareCard = false
@@ -112,6 +113,10 @@ struct MainDashboardView: View {
             .onAppear {
                 coordinator.attachModelContext(modelContext)
                 coordinator.startMonitoring()
+                if coordinator.openFullScreenOnLaunch && !didAutoOpenFullScreen {
+                    didAutoOpenFullScreen = true
+                    showFullScreen = true
+                }
             }
             .fullScreenCover(isPresented: $showFullScreen) {
                 FullScreenLyricsView()
