@@ -1,10 +1,36 @@
 import SwiftUI
 import UIKit
 
-/// Mobile-first full-screen lyrics combining:
-/// - Fig 1 / Beautiful-Lyrics: distance-based depth blur, spring scroll, word-by-word glow & background vocals
-/// - Fig 2: bottom artwork + title/artist + heart (favorite/sync) button + clean transport bar
-/// - Fig 3: dynamic album-art dominant color extraction backdrop
+// MARK: - Native iOS 26 Liquid Glass helper (with specular frosted fallback for iOS 17-25)
+private extension View {
+    @ViewBuilder
+    func lfLiquidGlass<S: InsettableShape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .glassEffect(.regular.interactive(), in: shape)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.32), .white.opacity(0.08), .white.opacity(0.18)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+                )
+                .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+        }
+    }
+}
+
+/// Mobile-first full-screen lyrics with:
+/// - Strict screen-width containment (backdrop isolated inside .background + .clipped())
+/// - Dynamic album-art dominant color extraction backdrop (Fig 3)
+/// - Bottom track info + album art + favorite heart button (Fig 2)
+/// - Native iOS 26 Liquid Glass controls (.glassEffect)
 struct FullScreenLyricsView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
@@ -14,54 +40,49 @@ struct FullScreenLyricsView: View {
     @State private var meshPhase: Bool = false
 
     var body: some View {
-        ZStack {
-            albumColorBackdrop
-                .ignoresSafeArea()
-
-            // Gentle scrim to preserve crisp white lyric legibility over any album art palette
-            LinearGradient(
-                colors: [.black.opacity(0.18), .black.opacity(0.08), .black.opacity(0.38)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                // Top minimal handle & dismiss button (artwork/title moved cleanly to Fig 2 bottom dock)
-                HStack {
-                    Spacer()
-                    Capsule()
-                        .fill(.white.opacity(0.28))
-                        .frame(width: 38, height: 4)
-                    Spacer()
-                }
-                .padding(.top, 10)
-                .overlay(alignment: .trailing) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .frame(width: 32, height: 32)
-                            .background(.white.opacity(0.12), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, 20)
-                    .padding(.top, 6)
-                }
-
-                lyricsScrollCanvas
+        VStack(spacing: 0) {
+            // Top minimal handle & Liquid Glass dismiss button
+            HStack {
+                Spacer()
+                Capsule()
+                    .fill(.white.opacity(0.30))
+                    .frame(width: 38, height: 4)
+                Spacer()
             }
+            .frame(height: 44)
+            .overlay(alignment: .trailing) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(width: 34, height: 34)
+                }
+                .lfLiquidGlass(in: Circle())
+                .buttonStyle(.plain)
+                .padding(.trailing, 20)
+            }
+            .padding(.top, 4)
 
-            // Fig 2 bottom dock: Artwork + Title/Artist + Heart button + Transport controls
+            lyricsScrollCanvas
+
+            // Bottom Liquid Glass dock (always constrained to safe screen width)
             if showControls {
-                VStack {
-                    Spacer()
-                    bottomControlDock
-                        .padding(.horizontal, 22)
-                        .padding(.bottom, 18)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                bottomControlDock
+                    .padding(.horizontal, 18)
+                    .padding(.top, 6)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            // Isolating backdrop inside GeometryReader + .clipped() prevents horizontal overflow!
+            GeometryReader { geo in
+                albumColorBackdrop(size: geo.size)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+            }
+            .ignoresSafeArea()
         }
         .onAppear {
             withAnimation(.easeInOut(duration: 13).repeatForever(autoreverses: true)) {
@@ -75,8 +96,8 @@ struct FullScreenLyricsView: View {
         }
     }
 
-    // MARK: - Fig 3: True Album-Art Color Extraction Backdrop
-    private var albumColorBackdrop: some View {
+    // MARK: - Dynamic Album-Art Color Backdrop (Strictly Clipped)
+    private func albumColorBackdrop(size: CGSize) -> some View {
         let palette = coordinator.artworkPalette
         return ZStack {
             LinearGradient(
@@ -86,40 +107,41 @@ struct FullScreenLyricsView: View {
             )
             .animation(.easeInOut(duration: 0.9), value: palette)
 
-            // Softly blurred drifting album art texture underneath for depth
             if let img = coordinator.artworkImage {
                 Image(uiImage: img)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .scaleEffect(meshPhase ? 1.48 : 1.28)
-                    .rotationEffect(.degrees(meshPhase ? 12 : -8))
-                    .blur(radius: 82)
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(meshPhase ? 1.42 : 1.24)
+                    .rotationEffect(.degrees(meshPhase ? 10 : -8))
+                    .blur(radius: 78)
                     .saturation(1.35)
                     .opacity(0.45)
             }
 
-            // Subtle adaptive color glow orbs
-            GeometryReader { geo in
-                ZStack {
-                    Circle()
-                        .fill(palette.primary.opacity(0.65))
-                        .frame(width: geo.size.width * 1.1)
-                        .offset(
-                            x: meshPhase ? -geo.size.width * 0.22 : geo.size.width * 0.14,
-                            y: meshPhase ? -geo.size.height * 0.15 : geo.size.height * 0.08
-                        )
-                        .blur(radius: 90)
+            Circle()
+                .fill(palette.primary.opacity(0.65))
+                .frame(width: size.width * 1.15, height: size.width * 1.15)
+                .offset(
+                    x: meshPhase ? -size.width * 0.22 : size.width * 0.14,
+                    y: meshPhase ? -size.height * 0.16 : size.height * 0.08
+                )
+                .blur(radius: 85)
 
-                    Circle()
-                        .fill(palette.secondary.opacity(0.55))
-                        .frame(width: geo.size.width * 0.95)
-                        .offset(
-                            x: meshPhase ? geo.size.width * 0.26 : -geo.size.width * 0.20,
-                            y: meshPhase ? geo.size.height * 0.30 : -geo.size.height * 0.05
-                        )
-                        .blur(radius: 95)
-                }
-            }
+            Circle()
+                .fill(palette.secondary.opacity(0.55))
+                .frame(width: size.width * 1.0, height: size.width * 1.0)
+                .offset(
+                    x: meshPhase ? size.width * 0.26 : -size.width * 0.20,
+                    y: meshPhase ? size.height * 0.28 : -size.height * 0.05
+                )
+                .blur(radius: 90)
+
+            LinearGradient(
+                colors: [.black.opacity(0.18), .black.opacity(0.08), .black.opacity(0.36)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
     }
 
@@ -143,16 +165,16 @@ struct FullScreenLyricsView: View {
                                 .id(idx)
                             }
                         }
-                        .padding(.horizontal, 24)
-                        .padding(.top, 56)
-                        .padding(.bottom, 220)
+                        .padding(.horizontal, 22)
+                        .padding(.top, 36)
+                        .padding(.bottom, 120)
                     }
                     .mask(
                         LinearGradient(
                             stops: [
                                 .init(color: .clear, location: 0.0),
                                 .init(color: .black, location: 0.08),
-                                .init(color: .black, location: 0.72),
+                                .init(color: .black, location: 0.86),
                                 .init(color: .clear, location: 1.0)
                             ],
                             startPoint: .top,
@@ -183,29 +205,28 @@ struct FullScreenLyricsView: View {
         }
     }
 
-    // MARK: - Fig 2: Bottom Track Info + Heart Favorite Button + Transport Row
+    // MARK: - Native iOS 26 Liquid Glass Bottom Dock
     private var bottomControlDock: some View {
         @Bindable var coord = coordinator
-        return VStack(spacing: 18) {
-            // Track row with real album cover & Heart button
-            HStack(spacing: 14) {
+        return VStack(spacing: 12) {
+            // Glass Track Card: [Artwork] [Title / Artist] ... [Heart]
+            HStack(spacing: 12) {
                 albumThumbnail
-                    .frame(width: 48, height: 48)
+                    .frame(width: 44, height: 44)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: .black.opacity(0.30), radius: 8, y: 3)
+                    .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(coordinator.snapshot?.title ?? "等待播放音樂")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.68))
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
                 }
-
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Button {
                     let generator = UIImpactFeedbackGenerator(style: .light)
@@ -215,49 +236,56 @@ struct FullScreenLyricsView: View {
                     }
                 } label: {
                     Image(systemName: coordinator.isFavorite ? "heart.fill" : "heart")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.75))
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.85))
                         .scaleEffect(coordinator.isFavorite ? 1.12 : 1.0)
-                        .frame(width: 38, height: 38)
+                        .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-            // Transport & Utility row (matching Fig 2 clean layout)
-            HStack {
+            // Separated Liquid Glass Control Row: [Translation]  [Prev | Play/Pause | Next]  [More]
+            HStack(spacing: 14) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         coord.showTranslation.toggle()
                     }
                 } label: {
                     Image(systemName: "captions.bubble")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(coord.showTranslation ? .white : .white.opacity(0.45))
-                        .frame(width: 36, height: 36)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(coord.showTranslation ? .white : .white.opacity(0.50))
+                        .frame(width: 48, height: 48)
                 }
+                .lfLiquidGlass(in: Circle())
                 .buttonStyle(.plain)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 if coordinator.selectedSource == .appleMusic {
-                    HStack(spacing: 32) {
+                    HStack(spacing: 28) {
                         Button { coordinator.appleMusic.previousTrack() } label: {
-                            Image(systemName: "backward.fill").font(.system(size: 22))
+                            Image(systemName: "backward.fill").font(.system(size: 19))
                         }
                         Button { coordinator.appleMusic.togglePlayPause() } label: {
                             Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
-                                .font(.system(size: 28))
-                                .frame(width: 44, height: 44)
+                                .font(.system(size: 24))
+                                .frame(width: 34, height: 34)
                         }
                         Button { coordinator.appleMusic.nextTrack() } label: {
-                            Image(systemName: "forward.fill").font(.system(size: 22))
+                            Image(systemName: "forward.fill").font(.system(size: 19))
                         }
                     }
                     .foregroundStyle(.white)
                     .buttonStyle(.plain)
+                    .padding(.horizontal, 26)
+                    .frame(height: 48)
+                    .lfLiquidGlass(in: Capsule())
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 Menu {
                     Button("小字") { baseFontSize = 23 }
@@ -265,10 +293,11 @@ struct FullScreenLyricsView: View {
                     Button("大字") { baseFontSize = 33 }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.78))
-                        .frame(width: 36, height: 36)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.90))
+                        .frame(width: 48, height: 48)
                 }
+                .lfLiquidGlass(in: Circle())
             }
         }
     }
@@ -295,7 +324,7 @@ struct FullScreenLyricsView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(.white.opacity(0.14))
             Image(systemName: "music.note")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(.white.opacity(0.8))
         }
     }
