@@ -50,11 +50,6 @@ struct LyricLiveActivityWidget: Widget {
                 .padding(.vertical, 12)
                 .frame(height: 124)
 
-                // Subtle bottom-right refresh indicator
-                Image(systemName: context.state.isPlaying ? "arrow.clockwise" : "pause.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(10)
             }
             .frame(maxWidth: .infinity, minHeight: 124, maxHeight: 124)
             .activityBackgroundTint(.clear)

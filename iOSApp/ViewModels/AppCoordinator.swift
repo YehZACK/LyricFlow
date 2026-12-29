@@ -187,6 +187,30 @@ public final class AppCoordinator {
         tickSync()
     }
 
+    public func seek(to time: TimeInterval) {
+        let clamped = max(0, time)
+        if selectedSource == .appleMusic {
+            appleMusic.seek(to: clamped)
+        } else if let snap = snapshot {
+            snapshot = PlaybackSnapshot(
+                trackID: snap.trackID,
+                title: snap.title,
+                artist: snap.artist,
+                album: snap.album,
+                artworkURLString: snap.artworkURLString,
+                duration: snap.duration,
+                currentPosition: clamped,
+                networkRTT: 0,
+                isPlaying: snap.isPlaying,
+                source: snap.source
+            )
+        }
+        tickSync()
+        if liveActivityEnabled && snapshot?.isPlaying == true {
+            pushLiveActivityUpdate(startIfNeeded: true)
+        }
+    }
+
     public func toggleFavorite() {
         isFavorite.toggle()
         saveCurrentTrackPreference()
@@ -391,7 +415,7 @@ public final class AppCoordinator {
             modeSyncTickCounter += 1
             if modeSyncTickCounter >= 10 {
                 modeSyncTickCounter = 0
-                appleMusic.syncPlaybackModes()
+                appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: snapshot)
             }
         }
         guard let snap = snapshot, let doc = lyrics, !doc.lines.isEmpty else { return }

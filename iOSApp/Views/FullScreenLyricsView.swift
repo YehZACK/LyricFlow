@@ -172,6 +172,11 @@ struct FullScreenLyricsView: View {
                                     baseFontSize: baseFontSize,
                                     showTranslation: coordinator.showTranslation
                                 )
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    coordinator.seek(to: line.startTime)
+                                }
                                 .id(idx)
                             }
                         }
@@ -273,6 +278,17 @@ struct FullScreenLyricsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+            // Live Playback Progress Bar (shows current elapsed & remaining time, supports tap/drag seek)
+            if let snap = coordinator.snapshot, snap.duration > 0 {
+                PlaybackProgressBar(
+                    snapshot: snap,
+                    onSeek: { targetTime in
+                        coordinator.seek(to: targetTime)
+                    }
+                )
+                .padding(.horizontal, 4)
+            }
 
             // Apple Music 2-way synced Shuffle & Repeat pills
             if coordinator.selectedSource == .appleMusic {
@@ -499,5 +515,72 @@ private struct KaraokeWordLineView: View {
         }
         .lineSpacing(4)
         .shadow(color: .white.opacity(0.30), radius: 12)
+    }
+}
+
+// MARK: - Live Interactive Playback Progress Bar
+private struct PlaybackProgressBar: View {
+    let snapshot: PlaybackSnapshot
+    let onSeek: (TimeInterval) -> Void
+
+    @State private var isDragging = false
+    @State private var dragProgress: Double = 0
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let livePos = min(snapshot.duration, max(0, snapshot.currentPosition(offsetMs: 0)))
+            let liveFraction = snapshot.duration > 0 ? livePos / snapshot.duration : 0
+            let shownFraction = isDragging ? dragProgress : liveFraction
+            let shownElapsed = shownFraction * snapshot.duration
+            let shownRemaining = max(0, snapshot.duration - shownElapsed)
+
+            VStack(spacing: 6) {
+                GeometryReader { geo in
+                    let width = max(1, geo.size.width)
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.24))
+                            .frame(height: isDragging ? 7 : 5)
+
+                        Capsule()
+                            .fill(Color.white.opacity(0.92))
+                            .frame(width: width * CGFloat(min(1, max(0, shownFraction))), height: isDragging ? 7 : 5)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .center)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                isDragging = true
+                                dragProgress = min(1, max(0, Double(value.location.x / width)))
+                            }
+                            .onEnded { value in
+                                let finalFrac = min(1, max(0, Double(value.location.x / width)))
+                                isDragging = false
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                onSeek(finalFrac * snapshot.duration)
+                            }
+                    )
+                }
+                .frame(height: 18)
+
+                HStack {
+                    Text(Self.formatTime(shownElapsed))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.75))
+                    Spacer()
+                    Text("-\(Self.formatTime(shownRemaining))")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+        }
+    }
+
+    private static func formatTime(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded(.down)))
+        let mins = total / 60
+        let secs = total % 60
+        return String(format: "%d:%02d", mins, secs)
     }
 }

@@ -41,6 +41,8 @@ targets:
               - lyricflow
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        UIBackgroundModes:
+          - audio
         NSAppleMusicUsageDescription: "需要存取音樂播放狀態以即時同步顯示歌詞。"
         NSMicrophoneUsageDescription: "識歌模式需要透過 Shazam 辨識正在播放的歌曲。"
         UILaunchScreen: {}

@@ -138,6 +138,41 @@ public final class AppleMusicMonitor {
     public func nextTrack() { player.skipToNextItem() }
     public func previousTrack() { player.skipToPreviousItem() }
 
+    public func seek(to time: TimeInterval) {
+        let clamped = max(0, time)
+        player.currentPlaybackTime = clamped
+        emitSnapshot()
+    }
+
+    /// Background safety poll: detects track switches, pause/resume, or Lock Screen scrubbing even when iOS delays notifications.
+    public func pollBackgroundStateIfNeeded(currentSnapshot: PlaybackSnapshot?) {
+        let item = player.nowPlayingItem
+        let isPlayingNow = (player.playbackState == .playing)
+        let posNow = player.currentPlaybackTime.isNaN ? 0 : max(0, player.currentPlaybackTime)
+
+        guard let item, let title = item.title, !title.isEmpty else {
+            if currentSnapshot != nil {
+                emitSnapshot()
+            }
+            return
+        }
+
+        let newID = String(item.persistentID)
+        guard let snap = currentSnapshot else {
+            emitSnapshot()
+            return
+        }
+
+        let expectedPos = snap.currentPosition(offsetMs: 0)
+        let drift = abs(posNow - expectedPos)
+
+        if snap.trackID != newID || snap.isPlaying != isPlayingNow || drift > 1.2 {
+            emitSnapshot()
+        } else {
+            syncPlaybackModes()
+        }
+    }
+
     public func toggleShuffle() {
         let nextEnabled = !currentShuffleEnabled
         player.shuffleMode = nextEnabled ? .songs : .off
