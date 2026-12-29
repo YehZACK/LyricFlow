@@ -9,12 +9,42 @@ public enum PlaybackRepeatMode: String, Sendable, Equatable {
     case one
 }
 
+public struct TrackCreditsInfo: Sendable, Equatable {
+    public let composer: String?
+    public let album: String?
+    public let artist: String?
+    public let genre: String?
+    public let releaseYear: String?
+
+    public var formattedComposers: String? {
+        guard let raw = composer?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        let parts = raw
+            .replacingOccurrences(of: " / ", with: ",")
+            .replacingOccurrences(of: "/", with: ",")
+            .replacingOccurrences(of: ";", with: ",")
+            .components(separatedBy: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? raw : parts.joined(separator: "、")
+    }
+}
+
+public struct UpNextTrackInfo: Sendable, Equatable {
+    public let title: String
+    public let artist: String
+    public let artworkURL: URL?
+}
+
 /// Monitors system Apple Music playback and provides 2-way synced Shuffle & Repeat controls.
 @MainActor
 public final class AppleMusicMonitor {
     public var onSnapshot: ((PlaybackSnapshot?) -> Void)?
     public var onArtwork: ((UIImage?) -> Void)?
     public var onPlaybackModesChanged: ((Bool, PlaybackRepeatMode) -> Void)?
+    public var onTrackCredits: ((TrackCreditsInfo?) -> Void)?
+    public var onUpNextChanged: ((UpNextTrackInfo?) -> Void)?
 
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var observers: [NSObjectProtocol] = []
@@ -104,6 +134,8 @@ public final class AppleMusicMonitor {
               let title = item.title, !title.isEmpty else {
             onSnapshot?(nil)
             onArtwork?(nil)
+            onTrackCredits?(nil)
+            onUpNextChanged?(nil)
             syncPlaybackModes()
             return
         }
@@ -123,8 +155,44 @@ public final class AppleMusicMonitor {
         )
         let img = item.artwork?.image(at: CGSize(width: 480, height: 480))
         onArtwork?(img)
+
+        let releaseYear: String? = item.releaseDate.map {
+            String(Calendar.current.component(.year, from: $0))
+        }
+        let credits = TrackCreditsInfo(
+            composer: item.composer,
+            album: item.albumTitle,
+            artist: item.artist,
+            genre: item.genre,
+            releaseYear: releaseYear
+        )
+        onTrackCredits?(credits)
+        syncUpNextQueue()
+
         onSnapshot?(snapshot)
         syncPlaybackModes()
+    }
+
+    public func syncUpNextQueue() {
+        let queue = SystemMusicPlayer.shared.queue
+        let entries = Array(queue.entries)
+        guard !entries.isEmpty else {
+            onUpNextChanged?(nil)
+            return
+        }
+        if let current = queue.currentEntry,
+           let idx = entries.firstIndex(where: { $0.id == current.id }),
+           idx + 1 < entries.count {
+            let next = entries[idx + 1]
+            let info = UpNextTrackInfo(
+                title: next.title,
+                artist: next.subtitle ?? "",
+                artworkURL: next.artwork?.url(width: 120, height: 120)
+            )
+            onUpNextChanged?(info)
+        } else {
+            onUpNextChanged?(nil)
+        }
     }
 
     public func togglePlayPause() {

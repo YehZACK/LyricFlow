@@ -9,11 +9,14 @@ public final class LyricTranslator: Sendable {
 
     public func needsTranslation(_ document: LyricsDocument) -> Bool {
         guard !document.lines.isEmpty, !document.isInstrumental else { return false }
-        let existingTranslations = document.lines.filter {
+        let nonEmptyLines = document.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !nonEmptyLines.isEmpty else { return false }
+        let existingTranslations = nonEmptyLines.filter {
             if let t = $0.translatedText, !t.isEmpty { return true }
             return false
         }.count
-        if existingTranslations > max(1, document.lines.count / 3) {
+        // Only skip if virtually all lines (>= 95%) already have translations
+        if existingTranslations >= max(1, Int(Double(nonEmptyLines.count) * 0.95)) {
             return false
         }
 
@@ -36,21 +39,24 @@ public final class LyricTranslator: Sendable {
             artist: document.artist,
             duration: document.duration
         ), !humanTranslated.isEmpty {
-            var matchedCount = 0
+            var usedHumanIndices = Set<Int>()
             for idx in updated.lines.indices {
+                if let existing = updated.lines[idx].translatedText, !existing.isEmpty {
+                    continue
+                }
                 let targetTime = updated.lines[idx].startTime
-                if let match = humanTranslated.min(by: { abs($0.startTime - targetTime) < abs($1.startTime - targetTime) }),
-                   abs(match.startTime - targetTime) <= 0.85 {
-                    let trad = Self.toTraditionalChinese(match.text)
+                if let best = humanTranslated.enumerated()
+                    .filter({ !usedHumanIndices.contains($0.offset) })
+                    .min(by: { abs($0.element.startTime - targetTime) < abs($1.element.startTime - targetTime) }),
+                   abs(best.element.startTime - targetTime) <= 1.4 {
+                    let trad = Self.toTraditionalChinese(best.element.text)
                     if !trad.isEmpty && trad != updated.lines[idx].text {
                         updated.lines[idx].translatedText = trad
-                        matchedCount += 1
+                        usedHumanIndices.insert(best.offset)
                     }
                 }
             }
-            if matchedCount >= max(2, updated.lines.count / 3) {
-                return updated
-            }
+            // Do NOT return early: let Tier 2 seamlessly backfill any remaining unmatched lines!
         }
 
         // Tier 2: Line-aligned zh-TW batch translation fallback

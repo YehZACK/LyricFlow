@@ -26,6 +26,8 @@ public final class AppCoordinator {
     public var isFavorite: Bool = false
     public var isShuffleEnabled: Bool = false
     public var repeatMode: PlaybackRepeatMode = .off
+    public var trackCredits: TrackCreditsInfo?
+    public var upNextTrack: UpNextTrackInfo?
     public var artworkImage: UIImage?
     public var artworkPalette: ArtworkPalette = .fallback
 
@@ -253,6 +255,14 @@ public final class AppCoordinator {
             guard let self else { return }
             if self.isShuffleEnabled != shuffle { self.isShuffleEnabled = shuffle }
             if self.repeatMode != rep { self.repeatMode = rep }
+        }
+        appleMusic.onTrackCredits = { [weak self] credits in
+            guard let self else { return }
+            if self.trackCredits != credits { self.trackCredits = credits }
+        }
+        appleMusic.onUpNextChanged = { [weak self] next in
+            guard let self else { return }
+            if self.upNextTrack != next { self.upNextTrack = next }
         }
         spotify.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
         shazam.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }

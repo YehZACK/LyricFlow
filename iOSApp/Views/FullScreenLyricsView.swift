@@ -530,6 +530,9 @@ struct FullScreenLyricsView: View {
                                     }
                                 }
                             }
+
+                            // Apple Music-style Song Credits & Up Next Footer
+                            lyricsFooterSection
                         }
                         .padding(.horizontal, 22)
                         .padding(.top, 36)
@@ -551,17 +554,28 @@ struct FullScreenLyricsView: View {
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
                             proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                        } else {
+                            let hasIntro = (doc.lines.first?.startTime ?? 0) >= 5.0
+                            proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
                         }
                     }
                     .task(id: doc.id) {
+                        scrollIdleTask?.cancel()
+                        scrollIdleTask = nil
+                        isUserScrollingLyrics = false
+                        let hasIntro = (doc.lines.first?.startTime ?? 0) >= 5.0
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
                             proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                        } else {
+                            proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
                         }
                         try? await Task.sleep(nanoseconds: 90_000_000)
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
                             proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                        } else {
+                            proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
                         }
                     }
                     .simultaneousGesture(
@@ -614,6 +628,103 @@ struct FullScreenLyricsView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+        }
+    }
+
+    // MARK: - Apple Music Style Credits & Up Next Footer
+    @ViewBuilder
+    private var lyricsFooterSection: some View {
+        let credits = coordinator.trackCredits
+        let composers = credits?.formattedComposers
+        let album = credits?.album?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let year = credits?.releaseYear
+        let upNext = coordinator.upNextTrack
+
+        if composers != nil || (album != nil && !(album?.isEmpty ?? true)) || upNext != nil {
+            VStack(alignment: .leading, spacing: 18) {
+                // Production / Songwriter Credits (matches Apple Music bottom credits style)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let composers {
+                        Text("創作者：\(composers)")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.50))
+                            .lineSpacing(4)
+                    } else if let artist = coordinator.snapshot?.artist, !artist.isEmpty {
+                        Text("演出者：\(artist)")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.50))
+                            .lineSpacing(4)
+                    }
+
+                    if let album, !album.isEmpty {
+                        let metaLine = year != nil ? "專輯：\(album)（\(year!)）" : "專輯：\(album)"
+                        Text(metaLine)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.38))
+                            .lineLimit(2)
+                    }
+                }
+
+                // Up Next Preview Card (tap to skip immediately)
+                if let upNext {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("接下來播放")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.48))
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            coordinator.appleMusic.nextTrack()
+                        } label: {
+                            HStack(spacing: 12) {
+                                if let url = upNext.artworkURL {
+                                    AsyncImage(url: url) { image in
+                                        image.resizable().aspectRatio(contentMode: .fill)
+                                    } placeholder: {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(.white.opacity(0.14))
+                                    }
+                                    .frame(width: 40, height: 40)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                } else {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(.white.opacity(0.14))
+                                        Image(systemName: "music.note")
+                                            .font(.system(size: 15))
+                                            .foregroundStyle(.white.opacity(0.75))
+                                    }
+                                    .frame(width: 40, height: 40)
+                                }
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(upNext.title)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.92))
+                                        .lineLimit(1)
+                                    if !upNext.artist.isEmpty {
+                                        Text(upNext.artist)
+                                            .font(.system(size: 12, weight: .regular))
+                                            .foregroundStyle(.white.opacity(0.62))
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                Image(systemName: "forward.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.60))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.top, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -1006,10 +1117,9 @@ private struct BeautifulInterludeSlot: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 26 * CGFloat(smoothEnv))
+            .frame(height: 30 * CGFloat(smoothEnv))
             .scaleEffect(0.75 + 0.25 * CGFloat(smoothEnv), anchor: .leading)
             .opacity(smoothEnv)
-            .clipped()
         }
     }
 }
