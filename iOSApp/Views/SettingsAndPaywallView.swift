@@ -557,9 +557,7 @@ private struct SpotifyConnectView: View {
                     Text("如何取得 Spotify Client ID？")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
-                    Text("1. 前往 developer.spotify.com/dashboard 建立 App
-2. 在 Redirect URIs 加入上方「lyricflow://spotify-callback」
-3. 複製 Client ID 貼到上方欄位，按「前往 Spotify 授權登入」即可綁定。")
+                    Text("1. 前往 developer.spotify.com/dashboard 建立 App\n2. 在 Redirect URIs 加入上方「lyricflow://spotify-callback」\n3. 複製 Client ID 貼到上方欄位，按「前往 Spotify 授權登入」即可綁定。")
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.45))
                         .lineSpacing(4)
