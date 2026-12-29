@@ -31,6 +31,7 @@ struct LyricLiveActivityWidget: Widget {
                             .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
+                            .minimumScaleFactor(0.72)
                         if let trans = context.state.translatedLine, !trans.isEmpty {
                             Text(trans)
                                 .font(.system(size: 14, weight: .medium))
