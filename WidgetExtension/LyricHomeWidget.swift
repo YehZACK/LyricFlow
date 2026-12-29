@@ -11,14 +11,13 @@ struct LyricTimelineEntry: TimelineEntry {
     let isPlaying: Bool
 }
 
-/// Pre-schedules upcoming lyric lines as WidgetKit timeline entries so widgets stay synced without background hacks.
 struct LyricTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> LyricTimelineEntry {
         LyricTimelineEntry(
             date: Date(),
-            trackTitle: "靈動歌詞 Pro",
+            trackTitle: "靈動歌詞",
             artist: "等待播放音樂",
-            currentLine: "即時同步歌詞與外文翻譯",
+            currentLine: "即時同步歌詞與繁中翻譯",
             translatedLine: "Synced lyrics & translations",
             nextLine: "支援桌面小工具、待機模式與 CarPlay",
             isPlaying: false
@@ -60,7 +59,6 @@ struct LyricTimelineProvider: TimelineProvider {
             return
         }
 
-        // Pre-schedule up to 35 upcoming lyric lines for smooth automatic switching
         var entries: [LyricTimelineEntry] = []
         let upcoming = doc.lines.enumerated().filter { $0.element.endTime >= currentPos }.prefix(35)
 
@@ -82,7 +80,6 @@ struct LyricTimelineProvider: TimelineProvider {
             entries.append(placeholder(in: context))
         }
 
-        // Schedule reload right around expected track end to catch next song
         let reloadDate = now.addingTimeInterval(max(15, snapshot.duration - currentPos + 1.0))
         completion(Timeline(entries: entries, policy: .after(reloadDate)))
     }
@@ -92,46 +89,45 @@ struct LyricHomeWidgetView: View {
     var entry: LyricTimelineEntry
     @Environment(\.widgetFamily) var family
 
+    private let warmAccent = Color(red: 0.86, green: 0.43, blue: 0.23)
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: entry.isPlaying ? "record.circle.fill" : "music.note")
-                    .foregroundStyle(.pink)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(entry.isPlaying ? warmAccent : Color.white.opacity(0.35))
+                    .frame(width: 6, height: 6)
                 Text(entry.trackTitle)
-                    .font(.caption.bold())
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
                 Spacer()
             }
-            .foregroundStyle(.white.opacity(0.85))
 
             Spacer(minLength: 2)
 
             Text(entry.currentLine)
-                .font(family == .systemSmall ? .subheadline.bold() : .headline.bold())
+                .font(.system(size: family == .systemSmall ? 14 : 17, weight: .medium))
                 .foregroundStyle(.white)
                 .lineLimit(2)
 
             if let trans = entry.translatedLine, !trans.isEmpty {
                 Text(trans)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.8))
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)
             }
 
             if family != .systemSmall, let next = entry.nextLine {
                 Text(next)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.45))
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.38))
                     .lineLimit(1)
             }
         }
-        .padding(14)
+        .padding(16)
         .containerBackground(for: .widget) {
-            LinearGradient(
-                colors: [Color(red: 0.11, green: 0.12, blue: 0.22), Color(red: 0.05, green: 0.06, blue: 0.11)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            Color(red: 0.085, green: 0.085, blue: 0.095)
         }
     }
 }
@@ -144,7 +140,7 @@ struct LyricHomeWidget: Widget {
             LyricHomeWidgetView(entry: entry)
         }
         .configurationDisplayName("靈動歌詞小工具")
-        .description("在主畫面、待機模式與 CarPlay 顯示即時同步歌詞與翻譯。")
+        .description("極簡雙語即時同步歌詞小工具。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }
 }

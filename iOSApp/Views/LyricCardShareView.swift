@@ -4,35 +4,53 @@ struct LyricCardShareView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
 
-    @State private var aspectRatio: CGFloat = 1.0 // 1:1 or 9:16
+    @State private var aspectRatio: CGFloat = 1.0
+    @State private var darkTheme: Bool = false
     @State private var renderedImage: UIImage?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                Picker("比例", selection: $aspectRatio) {
-                    Text("正方形 1:1").tag(CGFloat(1.0))
-                    Text("限時動態 9:16").tag(CGFloat(9.0 / 16.0))
+            VStack(spacing: 18) {
+                HStack(spacing: 12) {
+                    Picker("比例", selection: $aspectRatio) {
+                        Text("1:1").tag(CGFloat(1.0))
+                        Text("9:16").tag(CGFloat(9.0 / 16.0))
+                    }
+                    .pickerStyle(.segmented)
+
+                    Picker("風格", selection: $darkTheme) {
+                        Text("淺色").tag(false)
+                        Text("深色").tag(true)
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal)
 
                 cardCanvas
                     .aspectRatio(aspectRatio, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .shadow(radius: 12)
-                    .padding()
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.6)
+                    )
+                    .padding(.horizontal)
 
                 if let image = renderedImage {
                     ShareLink(item: Image(uiImage: image), preview: SharePreview("歌詞卡片", image: Image(uiImage: image))) {
-                        Label("分享歌詞卡片", systemImage: "square.and.arrow.up")
+                        Text("分享卡片")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Color.primary, in: Capsule())
                     }
-                    .buttonStyle(.borderedProminent)
                     .padding(.horizontal)
                 }
+                Spacer()
             }
+            .padding(.top, 8)
             .navigationTitle("歌詞卡片")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("關閉") { dismiss() }
@@ -40,32 +58,43 @@ struct LyricCardShareView: View {
             }
             .onAppear { renderCard() }
             .onChange(of: aspectRatio) { _, _ in renderCard() }
+            .onChange(of: darkTheme) { _, _ in renderCard() }
         }
     }
 
     private var cardCanvas: some View {
-        ZStack(alignment: .bottomLeading) {
-            LinearGradient(
-                colors: [Color.indigo, Color(red: 0.10, green: 0.12, blue: 0.24)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            VStack(alignment: .leading, spacing: 14) {
+        let bg = darkTheme ? Color(red: 0.08, green: 0.08, blue: 0.09) : Color(red: 0.975, green: 0.972, blue: 0.965)
+        let fg = darkTheme ? Color.white : Color(red: 0.10, green: 0.10, blue: 0.11)
+        let sub = fg.opacity(0.58)
+
+        return ZStack(alignment: .bottomLeading) {
+            bg
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 6) {
+                    Circle().fill(LFDesign.accent).frame(width: 7, height: 7)
+                    Text("LYRICFLOW")
+                        .font(.system(size: 10, weight: .medium))
+                        .tracking(1.8)
+                        .foregroundStyle(sub)
+                }
                 Spacer()
                 Text(coordinator.currentLineText ?? "在這裡呈現你最愛的一句歌詞")
-                    .font(.title2.bold())
-                    .foregroundStyle(.white)
-                if let trans = coordinator.currentTranslatedText {
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(fg)
+                    .lineSpacing(5)
+                if let trans = coordinator.currentTranslatedText, !trans.isEmpty {
                     Text(trans)
-                        .font(.body)
-                        .foregroundStyle(.white.opacity(0.85))
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(sub)
                 }
-                Divider().overlay(.white.opacity(0.25))
+                Rectangle()
+                    .fill(fg.opacity(0.10))
+                    .frame(height: 0.6)
                 Text("\(coordinator.snapshot?.title ?? "歌曲名稱") — \(coordinator.snapshot?.artist ?? "歌手")")
-                    .font(.caption.bold())
-                    .foregroundStyle(.white.opacity(0.8))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(sub)
             }
-            .padding(24)
+            .padding(28)
         }
     }
 
