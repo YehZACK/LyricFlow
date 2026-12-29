@@ -34,7 +34,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
             URLQueryItem(name: "redirect_uri", value: redirectURI),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "code_challenge", value: challenge),
-            URLQueryItem(name: "scope", value: "user-read-currently-playing user-read-playback-state")
+            URLQueryItem(name: "scope", value: "user-read-currently-playing user-read-playback-state user-library-read user-library-modify")
         ]
 
         let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
@@ -151,6 +151,29 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         } catch {
             return 8
         }
+    }
+
+
+    public func checkIsTrackLiked(trackID: String) async -> Bool? {
+        guard let token = accessToken else { return nil }
+        guard let url = URL(string: "https://api.spotify.com/v1/me/tracks/contains?ids=\(trackID)") else { return nil }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let arr = try? JSONDecoder().decode([Bool].self, from: data) else { return nil }
+        return arr.first
+    }
+
+    public func setTrackLiked(trackID: String, liked: Bool) async -> Bool {
+        guard let token = accessToken else { return false }
+        guard let url = URL(string: "https://api.spotify.com/v1/me/tracks?ids=\(trackID)") else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = liked ? "PUT" : "DELETE"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else { return false }
+        return (200...299).contains(http.statusCode)
     }
 
     private static func generateCodeVerifier() -> String {

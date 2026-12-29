@@ -72,6 +72,7 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
         self.lines = lines
         self.isSynced = isSynced
         self.isInstrumental = isInstrumental
+        self.isFavorite = isFavorite
     }
 
     public static func instrumental(title: String, artist: String, duration: TimeInterval) -> LyricsDocument {
@@ -142,6 +143,7 @@ public struct PlaybackSnapshot: Codable, Hashable, Sendable {
 public final class TrackPreference {
     @Attribute(.unique) public var trackKey: String
     public var isInstrumental: Bool
+    public var isFavorite: Bool
     public var offsetMilliseconds: Double
     public var lockedLyricID: String?
     public var cachedLyricsJSON: Data?
@@ -150,6 +152,7 @@ public final class TrackPreference {
     public init(
         trackKey: String,
         isInstrumental: Bool = false,
+        isFavorite: Bool = false,
         offsetMilliseconds: Double = 0,
         lockedLyricID: String? = nil,
         cachedLyricsJSON: Data? = nil,

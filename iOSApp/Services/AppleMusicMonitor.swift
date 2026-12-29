@@ -1,11 +1,13 @@
 import Foundation
 import MediaPlayer
 import MusicKit
+import UIKit
 
 /// Monitors system Apple Music playback and immediately recalculates the Anchor Clock on every state change.
 @MainActor
 public final class AppleMusicMonitor {
     public var onSnapshot: ((PlaybackSnapshot?) -> Void)?
+    public var onArtwork: ((UIImage?) -> Void)?
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var observers: [NSObjectProtocol] = []
 
@@ -51,6 +53,7 @@ public final class AppleMusicMonitor {
         guard let item = player.nowPlayingItem,
               let title = item.title, !title.isEmpty else {
             onSnapshot?(nil)
+            onArtwork?(nil)
             return
         }
 
@@ -67,6 +70,8 @@ public final class AppleMusicMonitor {
             isPlaying: isPlaying,
             source: .appleMusic
         )
+        let img = item.artwork?.image(at: CGSize(width: 480, height: 480))
+        onArtwork?(img)
         onSnapshot?(snapshot)
     }
 

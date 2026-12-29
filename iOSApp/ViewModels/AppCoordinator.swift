@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import SwiftData
 import SwiftUI
+import UIKit
 
 @MainActor
 @Observable
@@ -21,6 +22,9 @@ public final class AppCoordinator {
     public var currentRoute: AudioRouteProfile
     public var trackOffsetMs: Double = 0
     public var isMarkedInstrumental: Bool = false
+    public var isFavorite: Bool = false
+    public var artworkImage: UIImage?
+    public var artworkPalette: ArtworkPalette = .fallback
 
     // Services
     public let appleMusic = AppleMusicMonitor()
@@ -148,9 +152,42 @@ public final class AppCoordinator {
         return lyrics.lines[idx].translatedText
     }
 
+
+    public func applyArtwork(_ image: UIImage?) {
+        artworkImage = image
+        if let image {
+            artworkPalette = ArtworkColorExtractor.extractPalette(from: image)
+        } else {
+            artworkPalette = .fallback
+        }
+    }
+
+    public func toggleFavorite() {
+        isFavorite.toggle()
+        saveCurrentTrackPreference()
+        if selectedSource == .spotify, let trackID = snapshot?.trackID {
+            let newState = isFavorite
+            Task { _ = await spotify.setTrackLiked(trackID: trackID, liked: newState) }
+        }
+    }
+
+    private func loadRemoteArtworkIfNeeded(from urlString: String?) {
+        guard let urlString, let url = URL(string: urlString) else { return }
+        Task {
+            if let (data, _) = try? await URLSession.shared.data(from: url),
+               let img = UIImage(data: data) {
+                self.applyArtwork(img)
+            }
+        }
+    }
+
     // MARK: - Private Wiring
     private func wireCallbacks() {
         appleMusic.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
+        appleMusic.onArtwork = { [weak self] img in
+            guard let self else { return }
+            self.applyArtwork(img)
+        }
         spotify.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
         shazam.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
         shazam.onStatusChange = { [weak self] msg in self?.statusMessage = msg }
@@ -185,6 +222,17 @@ public final class AppCoordinator {
             lastLoadedTrackKey = key
             activeLineIndex = nil
             Task { await loadLyricsForTrack(snap, trackKey: key) }
+            if snap.source != .appleMusic {
+                loadRemoteArtworkIfNeeded(from: snap.artworkURLString)
+            }
+            if snap.source == .spotify {
+                Task {
+                    if let liked = await spotify.checkIsTrackLiked(trackID: snap.trackID) {
+                        self.isFavorite = liked
+                        self.saveCurrentTrackPreference()
+                    }
+                }
+            }
         } else {
             syncSharedStore()
         }
@@ -195,6 +243,7 @@ public final class AppCoordinator {
         if let pref = fetchTrackPreference(trackKey: trackKey) {
             trackOffsetMs = pref.offsetMilliseconds
             isMarkedInstrumental = pref.isInstrumental
+            isFavorite = pref.isFavorite
 
             if pref.isInstrumental {
                 lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
@@ -210,6 +259,7 @@ public final class AppCoordinator {
         } else {
             trackOffsetMs = 0
             isMarkedInstrumental = false
+            isFavorite = false
         }
 
         // 2. Fetch candidates using +/- 2s Duration Matching
@@ -322,6 +372,7 @@ public final class AppCoordinator {
         let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
         let pref = fetchTrackPreference(trackKey: key) ?? TrackPreference(trackKey: key)
         pref.isInstrumental = isMarkedInstrumental
+        pref.isFavorite = isFavorite
         pref.offsetMilliseconds = trackOffsetMs
         if let lockedID { pref.lockedLyricID = lockedID }
         if let cachedDoc, let data = try? JSONEncoder().encode(cachedDoc) {
