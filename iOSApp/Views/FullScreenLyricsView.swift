@@ -161,7 +161,7 @@ struct FullScreenLyricsView: View {
             if let doc = coordinator.lyrics, !doc.lines.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 26) {
+                        LazyVStack(alignment: .leading, spacing: 28) {
                             ForEach(Array(doc.lines.enumerated()), id: \.element.id) { idx, line in
                                 BeautifulLyricRow(
                                     line: line,
@@ -199,24 +199,24 @@ struct FullScreenLyricsView: View {
                     .onAppear {
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.34))
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
                         }
                     }
                     .task(id: doc.id) {
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.34))
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
                         }
                         try? await Task.sleep(nanoseconds: 90_000_000)
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.34))
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
                         }
                     }
                     .onChange(of: coordinator.activeLineIndex) { _, newIdx in
                         if let newIdx {
-                            withAnimation(.spring(response: 0.62, dampingFraction: 0.84)) {
-                                proxy.scrollTo(newIdx, anchor: UnitPoint(x: 0.5, y: 0.34))
+                            withAnimation(.spring(duration: 0.78, bounce: 0.06)) {
+                                proxy.scrollTo(newIdx, anchor: UnitPoint(x: 0.5, y: 0.30))
                             }
                         }
                     }
@@ -442,9 +442,13 @@ private struct BeautifulLyricRow: View {
         return (t.hasPrefix("(") && t.hasSuffix(")")) || (t.hasPrefix("（") && t.hasSuffix("）"))
     }
 
-    private var distance: Int {
-        guard let activeIndex else { return 3 }
-        return abs(index - activeIndex)
+    private var signedDistance: Int {
+        guard let activeIndex else { return index == 0 ? 0 : 3 }
+        return index - activeIndex
+    }
+
+    private var absDistance: Int {
+        abs(signedDistance)
     }
 
     private var isActive: Bool {
@@ -453,68 +457,144 @@ private struct BeautifulLyricRow: View {
 
     private var targetOpacity: Double {
         if isActive { return 1.0 }
-        if distance == 1 { return 0.56 }
-        if distance == 2 { return 0.36 }
-        return 0.22
+        if signedDistance < 0 {
+            return absDistance == 1 ? 0.25 : 0.14
+        }
+        switch absDistance {
+        case 1: return 0.48
+        case 2: return 0.33
+        case 3: return 0.21
+        default: return 0.13
+        }
     }
 
     private var targetBlur: CGFloat {
         if isActive { return 0 }
-        if distance == 1 { return 0.9 }
-        if distance == 2 { return 1.9 }
-        return 3.0
+        if signedDistance < 0 {
+            return absDistance == 1 ? 2.4 : 4.2
+        }
+        switch absDistance {
+        case 1: return 1.4
+        case 2: return 2.8
+        case 3: return 4.2
+        default: return 5.4
+        }
+    }
+
+    private var targetScale: CGFloat {
+        if isActive { return 1.0 }
+        switch absDistance {
+        case 1: return 0.945
+        case 2: return 0.92
+        default: return 0.895
+        }
+    }
+
+    private var waveOffsetY: CGFloat {
+        if isActive { return -2 }
+        if signedDistance < 0 { return -7 }
+        return CGFloat(min(signedDistance, 4)) * 4.2
+    }
+
+    private var cascadeDelay: Double {
+        if isActive { return 0 }
+        return min(Double(absDistance) * 0.042, 0.22)
     }
 
     var body: some View {
         let fontSize = isBackgroundVocal ? baseFontSize * 0.78 : baseFontSize
         let rowAlignment: HorizontalAlignment = isBackgroundVocal ? .trailing : .leading
+        let textAlignment: TextAlignment = isBackgroundVocal ? .trailing : .leading
 
         VStack(alignment: rowAlignment, spacing: 6) {
-            if isActive, !line.words.isEmpty, let snapshot {
-                TimelineView(.animation(minimumInterval: 0.05)) { timeline in
+            if isActive, let snapshot {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
-                    KaraokeWordLineView(words: line.words, currentPosition: pos, fontSize: fontSize)
+                    AppleMusicSweepText(
+                        line: line,
+                        currentPosition: pos,
+                        fontSize: fontSize,
+                        textAlignment: textAlignment
+                    )
                 }
             } else {
                 Text(line.text)
-                    .font(.system(size: fontSize, weight: isActive ? .bold : .semibold))
+                    .font(.system(size: fontSize, weight: .bold))
+                    .tracking(-0.35)
                     .foregroundStyle(.white.opacity(targetOpacity))
-                    .lineSpacing(4)
-                    .shadow(color: isActive ? .white.opacity(0.28) : .clear, radius: isActive ? 10 : 0)
+                    .multilineTextAlignment(textAlignment)
+                    .lineSpacing(3.5)
             }
 
             if showTranslation, let trans = line.translatedText, !trans.isEmpty {
                 Text(trans)
-                    .font(.system(size: max(13, fontSize * 0.54), weight: .medium))
-                    .foregroundStyle(.white.opacity(isActive ? 0.80 : targetOpacity * 0.65))
+                    .font(.system(size: max(13, fontSize * 0.52), weight: .medium))
+                    .foregroundStyle(.white.opacity(isActive ? 0.76 : targetOpacity * 0.72))
+                    .multilineTextAlignment(textAlignment)
                     .lineSpacing(2)
             }
         }
         .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
-        .scaleEffect(isActive ? 1.02 : 0.965, anchor: isBackgroundVocal ? .trailing : .leading)
-        .offset(y: isActive ? -2 : 0)
+        .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
+        .offset(y: waveOffsetY)
         .blur(radius: targetBlur)
-        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: isActive)
-        .animation(.easeOut(duration: 0.35), value: distance)
+        .animation(.spring(duration: 0.72, bounce: 0.06).delay(cascadeDelay), value: activeIndex)
     }
 }
 
-private struct KaraokeWordLineView: View {
-    let words: [LyricWord]
+/// Apple Music Sing-style 60fps feathered horizontal glow sweep across wrapped lines.
+private struct AppleMusicSweepText: View {
+    let line: LyricLine
     let currentPosition: TimeInterval
     let fontSize: CGFloat
+    let textAlignment: TextAlignment
+
+    private var normalizedProgress: Double {
+        if !line.words.isEmpty {
+            let totalChars = max(1, line.words.reduce(0) { $0 + $1.text.count })
+            var sungChars: Double = 0
+            for word in line.words {
+                let wLen = Double(word.text.count)
+                if currentPosition >= word.endTime {
+                    sungChars += wLen
+                } else if currentPosition > word.startTime {
+                    let dur = max(0.08, word.endTime - word.startTime)
+                    let frac = min(1.0, max(0.0, (currentPosition - word.startTime) / dur))
+                    sungChars += wLen * frac
+                    break
+                } else {
+                    break
+                }
+            }
+            return min(1.0, max(0.0, sungChars / Double(totalChars)))
+        } else {
+            let rawDur = max(0.8, line.endTime - line.startTime)
+            // Finish illuminating slightly before line end so phrasing feels responsive like Apple Music
+            let effectiveDur = max(0.7, rawDur * 0.88)
+            let linear = min(1.0, max(0.0, (currentPosition - line.startTime) / effectiveDur))
+            // Gentle ease-out curve for silky vocal glide
+            return 1.0 - pow(1.0 - linear, 1.25)
+        }
+    }
 
     var body: some View {
-        words.reduce(Text("")) { acc, word in
-            let isSung = currentPosition >= word.endTime
-            let isCurrent = currentPosition >= word.startTime && currentPosition < word.endTime
-            let color: Color = isSung ? .white : (isCurrent ? .white : .white.opacity(0.42))
-            return acc + Text(word.text)
-                .font(.system(size: fontSize, weight: .bold))
-                .foregroundColor(color)
+        let chars = Array(line.text)
+        let total = Double(max(1, chars.count))
+        let feather = max(3.5, total * 0.14)
+        let head = normalizedProgress * (total + feather)
+
+        chars.enumerated().reduce(Text("")) { acc, pair in
+            let idx = Double(pair.offset)
+            let alpha = min(1.0, max(0.0, (head - idx) / feather))
+            let opacity = 0.36 + 0.64 * alpha
+            return acc + Text(String(pair.element))
+                .foregroundColor(.white.opacity(opacity))
         }
-        .lineSpacing(4)
-        .shadow(color: .white.opacity(0.30), radius: 12)
+        .font(.system(size: fontSize, weight: .bold))
+        .tracking(-0.35)
+        .multilineTextAlignment(textAlignment)
+        .lineSpacing(3.5)
+        .shadow(color: .white.opacity(0.24), radius: 10)
     }
 }
 
