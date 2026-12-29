@@ -29,6 +29,7 @@ public final class AppCoordinator {
     public var trackCredits: TrackCreditsInfo?
     public var upNextTrack: UpNextTrackInfo?
     public var artworkImage: UIImage?
+    public var blurredArtworkImage: UIImage?
     public var artworkPalette: ArtworkPalette = .fallback
 
     // Services
@@ -167,8 +168,10 @@ public final class AppCoordinator {
         artworkImage = image
         if let image {
             artworkPalette = ArtworkColorExtractor.extractPalette(from: image)
+            blurredArtworkImage = ArtworkColorExtractor.makePreBlurredBackdrop(from: image)
         } else {
             artworkPalette = .fallback
+            blurredArtworkImage = nil
         }
     }
 
