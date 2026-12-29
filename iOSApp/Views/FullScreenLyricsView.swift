@@ -260,8 +260,34 @@ struct FullScreenLyricsView: View {
                         }
                         .buttonStyle(.plain)
 
-                        // More / Font Size & Close Menu
+                        // More / Lyric Source Switcher, Font Size & Close Menu
                         Menu {
+                            if !coordinator.candidateLyrics.isEmpty {
+                                Menu("切換歌詞來源", systemImage: "text.badge.checkmark") {
+                                    ForEach(coordinator.candidateLyrics.prefix(8), id: \.id) { doc in
+                                        Button {
+                                            coordinator.selectCandidateLyric(doc)
+                                        } label: {
+                                            if coordinator.lyrics?.id == doc.id {
+                                                Label(doc.sourceName, systemImage: "checkmark")
+                                            } else {
+                                                Text(doc.sourceName)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button("重新搜尋歌詞", systemImage: "arrow.clockwise") {
+                                if let snap = coordinator.snapshot {
+                                    Task {
+                                        await coordinator.manualSearch(title: snap.title, artist: snap.artist)
+                                        if let first = coordinator.candidateLyrics.first {
+                                            coordinator.selectCandidateLyric(first)
+                                        }
+                                    }
+                                }
+                            }
+                            Divider()
                             Button("小字") { baseFontSize = 23 }
                             Button("標準") { baseFontSize = 28 }
                             Button("大字") { baseFontSize = 33 }
