@@ -91,8 +91,13 @@ public enum LyricsParser {
             }
         }
 
-        return merged.enumerated().map { idx, item in
-            let nextStart = (idx + 1 < merged.count) ? merged[idx + 1].time : max(item.time + 5.0, defaultDuration)
+        // Filter out leading/embedded credit metadata lines ("作词 :", "作曲 :", "編曲 :", etc.)
+        let filtered = merged.enumerated().filter { idx, item in
+            !(idx < 14 && isCreditMetadataLine(item.text))
+        }.map(\.element)
+
+        return filtered.enumerated().map { idx, item in
+            let nextStart = (idx + 1 < filtered.count) ? filtered[idx + 1].time : max(item.time + 5.0, defaultDuration)
             return LyricLine(
                 startTime: item.time,
                 endTime: nextStart,
@@ -101,6 +106,17 @@ public enum LyricsParser {
                 words: item.words
             )
         }
+    }
+
+    private static func isCreditMetadataLine(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        let pattern = #"^(作[词詞]|作曲|编曲|編曲|制作人?|製作人?|混音|母[带帶]|录[音製]|錄[音製]|和[声聲]|监制|監製|统[筹籌]|統[籌]|出品|发行|發行|鸣谢|鳴謝|吉他|贝斯|貝斯|鼓|键盘|鍵盤|弦[乐樂]|合音|配唱|词|曲|OP|SP|Lyrics by|Written by|Composed by|Produced by|Arranged by|Mixed by|Mastered by)\s*[:：\-]"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return false
+        }
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        return regex.firstMatch(in: trimmed, range: range) != nil
     }
 
     // MARK: - TTML (W3C / Apple Music Timed Text)

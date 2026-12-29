@@ -141,6 +141,11 @@ struct MainDashboardView: View {
         }
     }
 
+    private static func formatTime(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds.rounded(.down)))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
     // MARK: - Editorial Header
     private var headerRow: some View {
         HStack(alignment: .center) {
@@ -188,9 +193,10 @@ struct MainDashboardView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer()
-                if let source = coordinator.lyrics?.sourceName {
-                    Text(source)
-                        .font(.system(size: 11, weight: .medium))
+                if let snap = coordinator.snapshot, snap.duration > 0 {
+                    let elapsed = min(snap.duration, max(0, snap.currentPosition(offsetMs: coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds)))
+                    Text("\(Self.formatTime(elapsed)) / \(Self.formatTime(snap.duration))")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)

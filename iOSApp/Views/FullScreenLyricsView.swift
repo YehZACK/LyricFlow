@@ -256,18 +256,15 @@ struct FullScreenLyricsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    // Favorite Star (exact Apple Music style + 44pt reliable hit target)
+                    // Landscape orientation button (replaces star, 44pt reliable hit target)
                     HStack(spacing: 0) {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
-                                coordinator.toggleFavorite()
-                            }
+                            toggleOrientation(currentlyLandscape: false)
                         } label: {
-                            Image(systemName: coordinator.isFavorite ? "star.fill" : "star")
-                                .font(.system(size: 19, weight: .medium))
-                                .foregroundStyle(.white.opacity(coordinator.isFavorite ? 1.0 : 0.88))
-                                .scaleEffect(coordinator.isFavorite ? 1.12 : 1.0)
+                            Image(systemName: "rectangle.landscape.rotate")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.90))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
