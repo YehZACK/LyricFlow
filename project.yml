@@ -25,6 +25,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yourteam.lyricflow
         INFOPLIST_KEY_CFBundleDisplayName: "LyricsFlowZ"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSSupportsLiveActivities: true
         INFOPLIST_KEY_NSSupportsLiveActivitiesFrequentUpdates: true
         INFOPLIST_KEY_NSAppleMusicUsageDescription: "需要存取音樂播放狀態以即時同步顯示歌詞。"
