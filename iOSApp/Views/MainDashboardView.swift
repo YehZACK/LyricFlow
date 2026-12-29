@@ -101,7 +101,6 @@ struct MainDashboardView: View {
                     headerRow
                     nowPlayingCard
                     displayModesCard
-                    delayCalibrationCard
                     quickActionsStrip
                 }
                 .padding(.horizontal, LFDesign.outerPadding)
@@ -263,26 +262,6 @@ struct MainDashboardView: View {
             .tint(LFDesign.accent)
             .padding(.vertical, 11)
 
-            Divider().overlay(LFDesign.hairline)
-
-            HStack {
-                Label("跨 App 懸浮歌詞條", systemImage: "pip.enter")
-                    .font(.system(size: 14, weight: .regular))
-                Spacer()
-                Button(coordinator.pipEnabled ? "關閉" : "開啟") {
-                    coordinator.togglePiP()
-                }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(coordinator.pipEnabled ? .white : .primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    coordinator.pipEnabled ? LFDesign.accent : LFDesign.subtleFill,
-                    in: Capsule()
-                )
-                .buttonStyle(.plain)
-            }
-            .padding(.vertical, 10)
 
             Divider().overlay(LFDesign.hairline)
 
@@ -292,67 +271,6 @@ struct MainDashboardView: View {
             }
             .tint(LFDesign.accent)
             .padding(.vertical, 11)
-        }
-        .lfCard()
-    }
-
-    // MARK: - Sync Delay Calibration
-    private var delayCalibrationCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("同步延遲")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(coordinator.currentRoute.displayName)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(LFDesign.accent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(LFDesign.accent.opacity(0.10), in: Capsule())
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("目前裝置偏移")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text("\(Int(coordinator.currentRoute.offsetMilliseconds)) ms")
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Slider(
-                    value: Binding(
-                        get: { coordinator.currentRoute.offsetMilliseconds },
-                        set: { coordinator.updateRouteOffset($0) }
-                    ),
-                    in: -3000...3000,
-                    step: 50
-                )
-                .tint(LFDesign.accent)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("單曲微調")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text("\(Int(coordinator.trackOffsetMs)) ms")
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Slider(
-                    value: Binding(
-                        get: { coordinator.trackOffsetMs },
-                        set: { coordinator.updateTrackOffset($0) }
-                    ),
-                    in: -3000...3000,
-                    step: 50
-                )
-                .tint(LFDesign.accent)
-            }
         }
         .lfCard()
     }
