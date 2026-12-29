@@ -110,8 +110,43 @@ public final class AppCoordinator {
     }
 
     public func switchSource(to source: MusicSource) {
+        let changed = (selectedSource != source)
         selectedSource = source
+        if changed {
+            resetCurrentTrackState(for: source)
+        }
         startMonitoring()
+    }
+
+    private func resetCurrentTrackState(for source: MusicSource) {
+        cancelPauseDismissTimer()
+        lyricLoadTask?.cancel()
+        translationTask?.cancel()
+        lastLoadedTrackKey = nil
+
+        snapshot = nil
+        lyrics = nil
+        candidateLyrics = []
+        activeLineIndex = nil
+        isMarkedInstrumental = false
+        isFavorite = false
+        trackCredits = nil
+        upNextTrack = nil
+        upNextQueue = []
+        artworkImage = nil
+        blurredArtworkImage = nil
+        artworkPalette = .fallback
+
+        switch source {
+        case .spotify:
+            statusMessage = spotify.isConnected ? "正在取得 Spotify 播放歌曲..." : "請先登入 Spotify 帳號"
+        case .appleMusic:
+            statusMessage = "正在同步 Apple Music..."
+        case .shazam:
+            statusMessage = "準備辨識歌曲..."
+        }
+        syncSharedStore()
+        Task { await liveActivity.stop() }
     }
 
     public func toggleLiveActivity(_ enabled: Bool) {
@@ -293,30 +328,39 @@ public final class AppCoordinator {
 
     // MARK: - Private Wiring
     private func wireCallbacks() {
-        appleMusic.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
+        appleMusic.onSnapshot = { [weak self] snap in
+            guard let self, self.selectedSource == .appleMusic else { return }
+            self.handleSnapshot(snap)
+        }
         appleMusic.onArtwork = { [weak self] img in
-            guard let self else { return }
+            guard let self, self.selectedSource == .appleMusic else { return }
             self.applyArtwork(img)
         }
         appleMusic.onPlaybackModesChanged = { [weak self] shuffle, rep in
-            guard let self else { return }
+            guard let self, self.selectedSource == .appleMusic else { return }
             if self.isShuffleEnabled != shuffle { self.isShuffleEnabled = shuffle }
             if self.repeatMode != rep { self.repeatMode = rep }
         }
         appleMusic.onTrackCredits = { [weak self] credits in
-            guard let self else { return }
+            guard let self, self.selectedSource == .appleMusic else { return }
             if self.trackCredits != credits { self.trackCredits = credits }
         }
         appleMusic.onUpNextChanged = { [weak self] next in
-            guard let self else { return }
+            guard let self, self.selectedSource == .appleMusic else { return }
             if self.upNextTrack != next { self.upNextTrack = next }
         }
         appleMusic.onUpNextQueueChanged = { [weak self] list in
-            guard let self else { return }
+            guard let self, self.selectedSource == .appleMusic else { return }
             if self.upNextQueue != list { self.upNextQueue = list }
         }
-        spotify.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
-        shazam.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
+        spotify.onSnapshot = { [weak self] snap in
+            guard let self, self.selectedSource == .spotify else { return }
+            self.handleSnapshot(snap)
+        }
+        shazam.onSnapshot = { [weak self] snap in
+            guard let self, self.selectedSource == .shazam else { return }
+            self.handleSnapshot(snap)
+        }
         shazam.onStatusChange = { [weak self] msg in self?.statusMessage = msg }
     }
 
@@ -335,8 +379,15 @@ public final class AppCoordinator {
     }
 
     private func handleSnapshot(_ newSnapshot: PlaybackSnapshot?) {
+        if let snap = newSnapshot, snap.source != selectedSource {
+            return
+        }
         snapshot = newSnapshot
         guard let snap = newSnapshot else {
+            lyrics = nil
+            candidateLyrics = []
+            activeLineIndex = nil
+            lastLoadedTrackKey = nil
             statusMessage = "目前沒有正在播放的音樂"
             schedulePauseDismissIfNeeded()
             syncSharedStore()
