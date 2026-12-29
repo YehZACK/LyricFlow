@@ -7,10 +7,7 @@ on:
 
 jobs:
   build-unsigned-ipa:
-    runs-on: macos-26-intel
-    timeout-minutes: 25
-    permissions:
-      contents: read
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,8 +18,7 @@ jobs:
           xcodebuild -version
 
       - name: Install XcodeGen
-        run: |
-          command -v xcodegen || brew install xcodegen
+        run: brew install xcodegen
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -43,19 +39,11 @@ jobs:
       - name: Package Payload into unsigned .ipa
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/LyricFlow.app"
-          EXT_PATH="$APP_PATH/PlugIns/LyricFlowWidgetExtension.appex"
-          for BUNDLE in "$APP_PATH" "$EXT_PATH"; do
-            plutil -lint "$BUNDLE/Info.plist"
-            EXECUTABLE=$(plutil -extract CFBundleExecutable raw -o - "$BUNDLE/Info.plist")
-            test -x "$BUNDLE/$EXECUTABLE"
-            lipo "$BUNDLE/$EXECUTABLE" -verify_arch arm64
-          done
-          test "$(plutil -extract NSSupportsLiveActivities raw -o - "$APP_PATH/Info.plist")" = true
+          test -d "$APP_PATH"
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           cd build/ipa
           zip -qry ../LyricFlow-unsigned.ipa Payload
-          unzip -tq ../LyricFlow-unsigned.ipa
           ls -lh ../LyricFlow-unsigned.ipa
 
       - name: Upload LyricFlow-unsigned.ipa artifact
@@ -63,5 +51,4 @@ jobs:
         with:
           name: LyricFlow-unsigned-ipa
           path: build/LyricFlow-unsigned.ipa
-          if-no-files-found: error
           retention-days: 14

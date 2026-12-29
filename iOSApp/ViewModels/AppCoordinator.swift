@@ -28,6 +28,9 @@ public final class AppCoordinator {
     public let shazam = ShazamMonitor()
     public let store = StoreManager()
     private let fetcher = LyricsFetcher()
+    private let translator = LyricTranslator()
+    /// Default visual lead-time (+350ms) so lyrics switch right on beat instead of lagging behind.
+    private let defaultLeadOffsetMs: Double = 350
     private let syncClock = SyncClockEngine()
     private let liveActivity = LiveActivityManager()
     private let pipController = PiPFloatingLyricsController()
@@ -218,12 +221,25 @@ public final class AppCoordinator {
         candidateLyrics = candidates
         lyrics = candidates.first
         syncSharedStore()
+        if let first = candidates.first, showTranslation, translator.needsTranslation(first) {
+            Task {
+                let translated = await translator.translateToTraditionalChinese(first)
+                if self.lastLoadedTrackKey == trackKey {
+                    self.lyrics = translated
+                    self.saveCurrentTrackPreference(cachedDoc: translated)
+                    self.syncSharedStore()
+                    if self.liveActivityEnabled {
+                        self.pushLiveActivityUpdate(startIfNeeded: false)
+                    }
+                }
+            }
+        }
     }
 
     private func startTicker() {
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 120_000_000) // ~8 fps smooth foreground & PiP tick
+                try? await Task.sleep(nanoseconds: 80_000_000) // ~12 fps snappy foreground & PiP tick
                 guard let self else { break }
                 self.tickSync()
             }
@@ -235,7 +251,7 @@ public final class AppCoordinator {
         let newIndex = syncClock.activeLineIndex(
             in: doc,
             snapshot: snap,
-            trackOffsetMs: trackOffsetMs,
+            trackOffsetMs: trackOffsetMs + defaultLeadOffsetMs,
             routeOffsetMs: currentRoute.offsetMilliseconds
         )
         if newIndex != activeLineIndex {
@@ -252,19 +268,26 @@ public final class AppCoordinator {
     private func pushLiveActivityUpdate(startIfNeeded: Bool) {
         guard let snap = snapshot else { return }
         let current = currentLineText ?? (isMarkedInstrumental ? "純音樂欣賞中" : snap.title)
-        let next: String? = {
-            guard let doc = lyrics, let idx = activeLineIndex, doc.lines.indices.contains(idx + 1) else { return nil }
-            return doc.lines[idx + 1].text
+        let prevLineObj: LyricLine? = {
+            guard let doc = lyrics, let idx = activeLineIndex, idx > 0, doc.lines.indices.contains(idx - 1) else { return nil }
+            return doc.lines[idx - 1]
         }()
-        let pos = snap.currentPosition(offsetMs: trackOffsetMs + currentRoute.offsetMilliseconds)
+        let nextLineObj: LyricLine? = {
+            guard let doc = lyrics, let idx = activeLineIndex, doc.lines.indices.contains(idx + 1) else { return nil }
+            return doc.lines[idx + 1]
+        }()
+        let pos = snap.currentPosition(offsetMs: trackOffsetMs + currentRoute.offsetMilliseconds + defaultLeadOffsetMs)
         let progress = snap.duration > 0 ? min(1, max(0, pos / snap.duration)) : 0
 
         let state = LyricActivityAttributes.ContentState(
             trackTitle: snap.title,
             artist: snap.artist,
+            previousLine: prevLineObj?.text,
+            previousTranslatedLine: showTranslation ? prevLineObj?.translatedText : nil,
             currentLine: current,
             translatedLine: currentTranslatedText,
-            nextLine: next,
+            nextLine: nextLineObj?.text,
+            nextTranslatedLine: showTranslation ? nextLineObj?.translatedText : nil,
             isPlaying: snap.isPlaying,
             progress: progress
         )
@@ -280,7 +303,7 @@ public final class AppCoordinator {
         SharedStore.saveState(
             snapshot: snapshot,
             lyrics: lyrics,
-            totalOffsetMs: trackOffsetMs + currentRoute.offsetMilliseconds,
+            totalOffsetMs: trackOffsetMs + currentRoute.offsetMilliseconds + defaultLeadOffsetMs,
             showTranslation: showTranslation
         )
     }
