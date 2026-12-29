@@ -223,8 +223,8 @@ struct FullScreenLyricsView: View {
             }
             .padding(.horizontal, 20)
         }
-        .frame(height: isLandscape ? 40 : 48)
-        .padding(.top, isLandscape ? 2 : 4)
+        .frame(height: isLandscape ? 44 : 48)
+        .padding(.top, isLandscape ? 16 : 4)
     }
 
     // MARK: - Apple Music Style Landscape Split-Screen (Left Artwork + Controls | Right Lyrics)
