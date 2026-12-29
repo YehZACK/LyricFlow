@@ -166,7 +166,7 @@ struct MainDashboardView: View {
             Button {
                 showSettings = true
             } label: {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: "gearshape")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.primary)
                     .frame(width: 36, height: 36)
@@ -283,10 +283,8 @@ struct MainDashboardView: View {
 
     // MARK: - Quiet Action Strip
     private var quickActionsStrip: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             actionPill(title: "提詞機", icon: "text.justify.left") { showFullScreen = true }
-            actionPill(title: "換歌詞", icon: "magnifyingglass") { showSearchSheet = true }
-            actionPill(title: "匯入", icon: "doc.badge.plus") { showFileImporter = true }
             actionPill(title: "分享", icon: "square.and.arrow.up") { showShareCard = true }
         }
     }
