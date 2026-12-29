@@ -78,6 +78,5 @@ struct LyricLiveActivityWidget: Widget {
                     .foregroundStyle(.pink)
             }
         }
-        .supplementalActivityFamilies([.small])
     }
 }

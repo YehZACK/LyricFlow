@@ -1,6 +1,7 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import UIKit
 
 /// Spotify Web API monitor with OAuth 2.0 PKCE, RTT latency compensation, and 429 rate-limit backoff.
 @MainActor

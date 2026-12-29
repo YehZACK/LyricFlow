@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import StoreKit
 
 /// StoreKit 2 manager supporting Monthly, Yearly, and Lifetime (non-consumable) IAPs.
