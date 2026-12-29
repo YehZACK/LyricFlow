@@ -685,7 +685,7 @@ public final class AppCoordinator {
     }
 
     private func palettePrimaryHex() -> String? {
-        let ui = UIColor(artworkPalette.glowTop)
+        let ui = UIColor(artworkPalette.accent)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
         return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))

@@ -709,7 +709,7 @@ private struct DynamicIslandSettingsView: View {
 
     var body: some View {
         @Bindable var coord = coordinator
-        let accent: Color = coordinator.islandUseArtworkColor ? coordinator.artworkPalette.glowTop : Color(red: 0.94, green: 0.25, blue: 0.46)
+        let accent: Color = coordinator.islandUseArtworkColor ? coordinator.artworkPalette.accent : Color(red: 0.94, green: 0.25, blue: 0.46)
         let previewPrev = "And I regret I didn't tell you"
         let previewPrevTr = "我後悔沒告訴你。"
         let previewCur = coordinator.currentDisplayLineText
