@@ -61,8 +61,8 @@ jobs:
         run: |
           brew install xcodegen
           sed -i '' "s/YOUR_TEAM_ID/${TEAM_ID}/g" project.yml
-          sed -i '' "s/com.yourteam.lyricflow.widget/${WIDGET_BUNDLE_ID}/g" project.yml
-          sed -i '' "s/com.yourteam.lyricflow/${APP_BUNDLE_ID}/g" project.yml
+          sed -i '' "s/com.yehzack.lyricsflowz.widget/${WIDGET_BUNDLE_ID}/g" project.yml
+          sed -i '' "s/com.yehzack.lyricsflowz/${APP_BUNDLE_ID}/g" project.yml
           xcodegen generate
 
       - name: Archive iOS App

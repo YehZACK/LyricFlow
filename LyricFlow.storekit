@@ -13,7 +13,7 @@
           "locale": "zh_TW"
         }
       ],
-      "productID": "com.yourteam.lyricflow.lifetime",
+      "productID": "com.yehzack.lyricsflowz.lifetime",
       "referenceName": "Lifetime Premium",
       "type": "NonConsumable"
     }
@@ -47,7 +47,7 @@
               "locale": "zh_TW"
             }
           ],
-          "productID": "com.yourteam.lyricflow.monthly",
+          "productID": "com.yehzack.lyricsflowz.monthly",
           "recurringSubscriptionPeriod": "P1M",
           "referenceName": "Monthly Premium",
           "subscriptionGroupID": "sub_group_001",
@@ -72,7 +72,7 @@
               "locale": "zh_TW"
             }
           ],
-          "productID": "com.yourteam.lyricflow.yearly",
+          "productID": "com.yehzack.lyricsflowz.yearly",
           "recurringSubscriptionPeriod": "P1Y",
           "referenceName": "Yearly Premium",
           "subscriptionGroupID": "sub_group_001",

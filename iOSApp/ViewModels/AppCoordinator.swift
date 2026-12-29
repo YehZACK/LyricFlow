@@ -60,7 +60,6 @@ public final class AppCoordinator {
     private let translator = LyricTranslator()
     private let syncClock = SyncClockEngine()
     private let liveActivity = LiveActivityManager()
-    private let keepAlive = BackgroundKeepAliveEngine()
     private let pipController = PiPFloatingLyricsController()
 
     /// Zero artificial lead-time so lyrics match the exact audio timestamp (no early jump, no delay).
@@ -119,12 +118,10 @@ public final class AppCoordinator {
         liveActivityEnabled = enabled
         if enabled {
             if snapshot?.isPlaying == true {
-                keepAlive.start()
                 pushLiveActivityUpdate(startIfNeeded: true)
             }
         } else {
             cancelPauseDismissTimer()
-            keepAlive.stop()
             Task { await liveActivity.stop() }
         }
     }
@@ -380,7 +377,6 @@ public final class AppCoordinator {
         if snap.isPlaying {
             cancelPauseDismissTimer()
             if liveActivityEnabled {
-                keepAlive.start()
                 pushLiveActivityUpdate(startIfNeeded: true)
             }
         } else {
@@ -403,7 +399,6 @@ public final class AppCoordinator {
             guard !Task.isCancelled else { return }
             if self.snapshot?.isPlaying != true {
                 await self.liveActivity.stop()
-                self.keepAlive.stop()
             }
             self.pauseDismissTask = nil
         }

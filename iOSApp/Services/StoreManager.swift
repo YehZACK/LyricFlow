@@ -6,9 +6,9 @@ import StoreKit
 @Observable
 public final class StoreManager {
     public static let productIDs = [
-        "com.yourteam.lyricflow.monthly",
-        "com.yourteam.lyricflow.yearly",
-        "com.yourteam.lyricflow.lifetime"
+        "com.yehzack.lyricsflowz.monthly",
+        "com.yehzack.lyricsflowz.yearly",
+        "com.yehzack.lyricsflowz.lifetime"
     ]
 
     public var products: [Product] = []

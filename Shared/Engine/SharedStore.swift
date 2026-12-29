@@ -5,7 +5,7 @@ import WidgetKit
 
 /// Bridges playback state and lyrics between Main App and WidgetKit / ActivityKit Extensions.
 public enum SharedStore {
-    public static let appGroupID = "group.com.yourteam.lyricflow"
+    public static let appGroupID = "group.com.yehzack.lyricsflowz"
 
     public static var sharedDefaults: UserDefaults {
         UserDefaults(suiteName: appGroupID) ?? .standard
