@@ -24,7 +24,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yourteam.lyricflow
-        INFOPLIST_KEY_CFBundleDisplayName: "靈動歌詞 Pro"
+        INFOPLIST_KEY_CFBundleDisplayName: "LyricsFlowZ"
         INFOPLIST_KEY_NSSupportsLiveActivities: true
         INFOPLIST_KEY_NSSupportsLiveActivitiesFrequentUpdates: true
         INFOPLIST_KEY_NSAppleMusicUsageDescription: "需要存取音樂播放狀態以即時同步顯示歌詞。"
@@ -34,7 +34,7 @@ targets:
     info:
       path: iOSApp/Info.plist
       properties:
-        CFBundleDisplayName: "靈動歌詞 Pro"
+        CFBundleDisplayName: "LyricsFlowZ"
         CFBundleURLTypes:
           - CFBundleURLName: com.yourteam.lyricflow.spotify
             CFBundleURLSchemes:
@@ -82,13 +82,13 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yourteam.lyricflow.mac
-        INFOPLIST_KEY_CFBundleDisplayName: "靈動歌詞 Pro"
+        INFOPLIST_KEY_CFBundleDisplayName: "LyricsFlowZ"
         INFOPLIST_KEY_NSAppleEventsUsageDescription: "需要讀取 Apple Music 或 Spotify 的目前播放曲目以顯示桌面歌詞。"
         ENABLE_HARDENED_RUNTIME: true
         CODE_SIGN_ENTITLEMENTS: macOSApp/LyricFlowMac.entitlements
     info:
       path: macOSApp/Info.plist
       properties:
-        CFBundleDisplayName: "靈動歌詞 Pro"
+        CFBundleDisplayName: "LyricsFlowZ"
         LSUIElement: false
         NSAppleEventsUsageDescription: "需要讀取 Apple Music 或 Spotify 的目前播放曲目以顯示桌面歌詞。"

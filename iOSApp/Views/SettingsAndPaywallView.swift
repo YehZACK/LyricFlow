@@ -109,7 +109,7 @@ struct SettingsAndPaywallView: View {
                             SettingsInfoPage(
                                 title: "回饋",
                                 items: [
-                                    ("聯絡信箱", "尚未填寫（可提供你的 Email 或 IG，我再幫你填入）"),
+                                    ("聯絡信箱", "yehzack0111@gmail.com"),
                                     ("問題回報", "回報時可附上歌名與截圖，方便更快修正。")
                                 ]
                             )
@@ -124,9 +124,9 @@ struct SettingsAndPaywallView: View {
                             SettingsInfoPage(
                                 title: "關於我們",
                                 items: [
-                                    ("應用程式", "靈動歌詞 Pro (LyricFlow)"),
+                                    ("應用程式", "LyricsFlowZ"),
                                     ("目前版本", "v\(appVersion)"),
-                                    ("開發者", "尚未填寫（可提供名稱或 GitHub 連結）")
+                                    ("開發者", "小豆漿 YehZACK")
                                 ]
                             )
                         } label: {
