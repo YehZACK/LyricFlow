@@ -174,9 +174,9 @@ struct MainDashboardView: View {
                 Image(systemName: "gearshape")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .background(LFDesign.surface, in: Circle())
-                    .overlay(Circle().strokeBorder(LFDesign.hairline, lineWidth: 0.6))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+                    .lfLiquidGlass(in: Circle())
             }
             .buttonStyle(.plain)
         }
@@ -242,8 +242,9 @@ struct MainDashboardView: View {
                     Button { coordinator.appleMusic.togglePlayPause() } label: {
                         Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
                             .font(.system(size: 18))
-                            .frame(width: 40, height: 40)
-                            .background(LFDesign.subtleFill, in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                            .lfLiquidGlass(in: Circle())
                     }
                     Button { coordinator.appleMusic.nextTrack() } label: {
                         Image(systemName: "forward.fill").font(.system(size: 15))
@@ -304,9 +305,9 @@ struct MainDashboardView: View {
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(LFDesign.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LFDesign.hairline, lineWidth: 0.6))
+            .padding(.vertical, 13)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
     }

@@ -1,39 +1,6 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Native iOS 26 Liquid Glass helper (with specular frosted fallback for iOS 17-25)
-private extension View {
-    @ViewBuilder
-    func lfLiquidGlass<S: InsettableShape>(in shape: S) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            self
-                .glassEffect(.regular.interactive(), in: shape)
-        } else {
-            lfFallbackGlass(in: shape)
-        }
-        #else
-        lfFallbackGlass(in: shape)
-        #endif
-    }
-
-    private func lfFallbackGlass<S: InsettableShape>(in shape: S) -> some View {
-        self
-            .background(.ultraThinMaterial, in: shape)
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.36), .white.opacity(0.08), .white.opacity(0.20)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.8
-                )
-            )
-            .shadow(color: .black.opacity(0.26), radius: 14, y: 6)
-    }
-}
-
 /// Mobile-first full-screen lyrics with:
 /// - Strict screen-width containment (backdrop isolated inside .background + .clipped())
 /// - Dynamic album-art dominant color extraction backdrop (Fig 3)

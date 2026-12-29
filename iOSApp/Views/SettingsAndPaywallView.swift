@@ -154,8 +154,9 @@ struct SettingsAndPaywallView: View {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(Color.white.opacity(0.14), in: Circle())
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                            .lfLiquidGlass(in: Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -174,14 +175,7 @@ struct SettingsAndPaywallView: View {
             VStack(spacing: 0) {
                 content()
             }
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.6)
-            )
+            .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
@@ -343,12 +337,8 @@ private struct GeneralSettingsDetailView: View {
     }
 
     private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.6)
-            )
+        Color.clear
+            .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func footerText(_ text: String) -> some View {
