@@ -1,23 +1,37 @@
 import ActivityKit
 import Foundation
 
-/// Manages Dynamic Island, Lock Screen, and iOS 26 CarPlay Live Activities.
+/// Manages Dynamic Island, Lock Screen, and CarPlay Live Activities with update deduplication.
 @MainActor
 public final class LiveActivityManager {
     private var currentActivity: Activity<LyricActivityAttributes>?
+    private var lastState: LyricActivityAttributes.ContentState?
     public var onPushTokenReceived: ((String) -> Void)?
 
-    public var isRunning: Bool { currentActivity != nil }
+    public var isRunning: Bool {
+        if let currentActivity, currentActivity.activityState == .active {
+            return true
+        }
+        return false
+    }
 
     public func start(sourceName: String, initialState: LyricActivityAttributes.ContentState) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        if currentActivity != nil {
-            Task { await update(state: initialState) }
+
+        // Clean up any ended or stale leftover activities from prior launches
+        for existing in Activity<LyricActivityAttributes>.activities {
+            if existing.id != currentActivity?.id {
+                Task { await existing.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
+
+        if isRunning {
+            Task { await update(state: initialState, force: true) }
             return
         }
 
         let attributes = LyricActivityAttributes(sourceName: sourceName)
-        let content = ActivityContent(state: initialState, staleDate: Date().addingTimeInterval(120))
+        let content = ActivityContent(state: initialState, staleDate: Date().addingTimeInterval(3600))
         do {
             let activity = try Activity.request(
                 attributes: attributes,
@@ -25,24 +39,29 @@ public final class LiveActivityManager {
                 pushType: .token
             )
             currentActivity = activity
+            lastState = initialState
             observePushToken(for: activity)
         } catch {
-            // Fallback without push token if APNs entitlement is not yet configured in local dev
             if let activity = try? Activity.request(attributes: attributes, content: content, pushType: nil) {
                 currentActivity = activity
+                lastState = initialState
             }
         }
     }
 
-    public func update(state: LyricActivityAttributes.ContentState) async {
-        guard let activity = currentActivity else { return }
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(120))
+    public func update(state: LyricActivityAttributes.ContentState, force: Bool = false) async {
+        guard let activity = currentActivity, activity.activityState == .active else { return }
+        if !force, lastState == state { return }
+        lastState = state
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(3600))
         await activity.update(content)
     }
 
     public func stop() async {
-        guard let activity = currentActivity else { return }
-        await activity.end(nil, dismissalPolicy: .immediate)
+        lastState = nil
+        for activity in Activity<LyricActivityAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
         currentActivity = nil
     }
 

@@ -1,13 +1,14 @@
 import Foundation
 
-/// Automatically translates foreign lyric lines to Traditional Chinese (zh-TW) using a batched request
-/// so bilingual translations appear immediately without requiring any user API key.
+/// Dynamic-Lyrics-app style 2-tier lyric translator:
+/// - Tier 1: Fetches human-proofread bilingual translations (tlyric) matched by title/artist/duration
+///           and converts Simplified Chinese to Taiwan Traditional Chinese (Hans -> Hant).
+/// - Tier 2: Falls back to line-aligned Traditional Chinese (zh-TW) translation for any remaining foreign lines.
 public final class LyricTranslator: Sendable {
     public init() {}
 
-    /// Returns true if the document already has translations or is predominantly CJK characters.
     public func needsTranslation(_ document: LyricsDocument) -> Bool {
-        guard !document.lines.isEmpty else { return false }
+        guard !document.lines.isEmpty, !document.isInstrumental else { return false }
         let existingTranslations = document.lines.filter {
             if let t = $0.translatedText, !t.isEmpty { return true }
             return false
@@ -25,25 +26,55 @@ public final class LyricTranslator: Sendable {
         return ratio < 0.35
     }
 
-    /// Translates all lines of a LyricsDocument in chunks separated by newlines for fast, context-aware output.
     public func translateToTraditionalChinese(_ document: LyricsDocument) async -> LyricsDocument {
         guard needsTranslation(document) else { return document }
         var updated = document
-        let chunkSize = 25
 
+        // Tier 1: Try human-proofread bilingual lyrics (NetEase tlyric) — natural phrasing like 靈動歌詞
+        if let humanTranslated = await fetchHumanTranslatedLines(
+            title: document.trackTitle,
+            artist: document.artist,
+            duration: document.duration
+        ), !humanTranslated.isEmpty {
+            var matchedCount = 0
+            for idx in updated.lines.indices {
+                let targetTime = updated.lines[idx].startTime
+                if let match = humanTranslated.min(by: { abs($0.startTime - targetTime) < abs($1.startTime - targetTime) }),
+                   abs(match.startTime - targetTime) <= 0.85 {
+                    let trad = Self.toTraditionalChinese(match.text)
+                    if !trad.isEmpty && trad != updated.lines[idx].text {
+                        updated.lines[idx].translatedText = trad
+                        matchedCount += 1
+                    }
+                }
+            }
+            if matchedCount >= max(2, updated.lines.count / 3) {
+                return updated
+            }
+        }
+
+        // Tier 2: Line-aligned zh-TW batch translation fallback
+        let chunkSize = 16
         var start = 0
         while start < updated.lines.count {
             let end = min(start + chunkSize, updated.lines.count)
-            let batchTexts = updated.lines[start..<end].map(\.text)
-            let joined = batchTexts.joined(separator: "\n")
+            let batchIndices = Array(start..<end).filter {
+                updated.lines[$0].translatedText == nil || updated.lines[$0].translatedText?.isEmpty == true
+            }
+            if !batchIndices.isEmpty {
+                // Use unique line markers so Google Translate never merges/drops lines
+                let payload = batchIndices.enumerated().map { pos, idx in
+                    "[\(pos)] \(updated.lines[idx].text)"
+                }.joined(separator: "\n")
 
-            if let translatedBatch = await translateTextBlock(joined, targetLang: "zh-TW") {
-                let split = translatedBatch.components(separatedBy: "\n")
-                for offset in 0..<(end - start) {
-                    if offset < split.count {
-                        let lineText = split[offset].trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !lineText.isEmpty && lineText != batchTexts[offset] {
-                            updated.lines[start + offset].translatedText = lineText
+                if let translatedBlock = await translateTextBlock(payload, targetLang: "zh-TW") {
+                    let mapped = parseMarkedLines(translatedBlock)
+                    for (pos, idx) in batchIndices.enumerated() {
+                        if let raw = mapped[pos] {
+                            let trad = Self.toTraditionalChinese(raw)
+                            if !trad.isEmpty && trad != updated.lines[idx].text {
+                                updated.lines[idx].translatedText = trad
+                            }
                         }
                     }
                 }
@@ -53,6 +84,61 @@ public final class LyricTranslator: Sendable {
         return updated
     }
 
+    // MARK: - Tier 1: Human Bilingual Lyric Lookup (tlyric)
+    private func fetchHumanTranslatedLines(title: String, artist: String, duration: TimeInterval) async -> [LyricLine]? {
+        let query = "\(TitleNormalizer.clean(title)) \(TitleNormalizer.clean(artist))".trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return nil }
+
+        var searchComp = URLComponents(string: "https://music.163.com/api/search/get/web")!
+        searchComp.queryItems = [
+            URLQueryItem(name: "s", value: query),
+            URLQueryItem(name: "type", value: "1"),
+            URLQueryItem(name: "limit", value: "6")
+        ]
+        guard let searchURL = searchComp.url else { return nil }
+
+        var searchReq = URLRequest(url: searchURL)
+        searchReq.timeoutInterval = 8
+        searchReq.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        searchReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+
+        do {
+            let (sData, sResp) = try await URLSession.shared.data(for: searchReq)
+            guard (sResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            let decoded = try JSONDecoder().decode(NetEaseSearchResp.self, from: sData)
+            guard let songs = decoded.result?.songs, !songs.isEmpty else { return nil }
+
+            // Pick closest duration match (within +/- 5s preferred)
+            let bestSong = songs.min { a, b in
+                let aDur = Double(a.duration ?? 0) / 1000.0
+                let bDur = Double(b.duration ?? 0) / 1000.0
+                return abs(aDur - duration) < abs(bDur - duration)
+            } ?? songs[0]
+
+            var lyricComp = URLComponents(string: "https://music.163.com/api/song/lyric")!
+            lyricComp.queryItems = [
+                URLQueryItem(name: "id", value: String(bestSong.id)),
+                URLQueryItem(name: "lv", value: "1"),
+                URLQueryItem(name: "tv", value: "1")
+            ]
+            guard let lyricURL = lyricComp.url else { return nil }
+            var lyricReq = URLRequest(url: lyricURL)
+            lyricReq.timeoutInterval = 8
+            lyricReq.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+            lyricReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+
+            let (lData, lResp) = try await URLSession.shared.data(for: lyricReq)
+            guard (lResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            let lyricDecoded = try JSONDecoder().decode(NetEaseLyricResp.self, from: lData)
+            guard let tlyric = lyricDecoded.tlyric?.lyric, !tlyric.isEmpty else { return nil }
+
+            return LyricsParser.parseLRC(tlyric, defaultDuration: duration)
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Tier 2: Line-Aligned Translation Fallback
     private func translateTextBlock(_ text: String, targetLang: String) async -> String? {
         var components = URLComponents(string: "https://translate.googleapis.com/translate_a/single")!
         components.queryItems = [
@@ -85,4 +171,42 @@ public final class LyricTranslator: Sendable {
             return nil
         }
     }
+
+    private func parseMarkedLines(_ block: String) -> [Int: String] {
+        var result: [Int: String] = [:]
+        let regex = try? NSRegularExpression(pattern: #"^\s*[\[\【](\d+)[\]\】]\s*(.+)$"#)
+        for line in block.components(separatedBy: .newlines) {
+            let ns = line as NSString
+            if let match = regex?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+               let idx = Int(ns.substring(with: match.range(at: 1))) {
+                result[idx] = ns.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return result
+    }
+
+    /// Native offline Simplified -> Traditional Chinese conversion via Apple StringTransform.
+    public static func toTraditionalChinese(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return trimmed.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? trimmed
+    }
+}
+
+private struct NetEaseSearchResp: Decodable {
+    struct ResultBody: Decodable {
+        struct Song: Decodable {
+            let id: Int
+            let duration: Int?
+        }
+        let songs: [Song]?
+    }
+    let result: ResultBody?
+}
+
+private struct NetEaseLyricResp: Decodable {
+    struct LyricBody: Decodable {
+        let lyric: String?
+    }
+    let tlyric: LyricBody?
 }
