@@ -49,33 +49,38 @@ struct FullScreenLyricsView: View {
     @State private var dragDismissOffset: CGFloat = 0
 
     var body: some View {
-        GeometryReader { rootGeo in
-            let isLandscape = rootGeo.size.width > rootGeo.size.height
+        ZStack {
+            // Full-bleed edge-to-edge backdrop (fills entire screen including Dynamic Island & Home Indicator in both Portrait and Landscape)
+            GeometryReader { fullGeo in
+                albumColorBackdrop(size: fullGeo.size)
+                    .frame(width: fullGeo.size.width, height: fullGeo.size.height)
+                    .clipped()
+            }
+            .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                topHeaderBar(isLandscape: isLandscape)
+            // Safe-area-aware foreground content
+            GeometryReader { safeGeo in
+                let isLandscape = safeGeo.size.width > safeGeo.size.height
 
-                if isLandscape {
-                    landscapeBody(size: rootGeo.size)
-                } else {
-                    lyricsScrollCanvas
+                VStack(spacing: 0) {
+                    topHeaderBar(isLandscape: isLandscape)
 
-                    if showControls {
-                        bottomControlDock
-                            .padding(.horizontal, 18)
-                            .padding(.top, 6)
-                            .padding(.bottom, 12)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if isLandscape {
+                        landscapeBody(size: safeGeo.size)
+                    } else {
+                        lyricsScrollCanvas
+
+                        if showControls {
+                            bottomControlDock
+                                .padding(.horizontal, 18)
+                                .padding(.top, 6)
+                                .padding(.bottom, 12)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                     }
                 }
-            }
-            .frame(width: rootGeo.size.width, height: rootGeo.size.height)
-            .offset(y: dragDismissOffset)
-            .background {
-                albumColorBackdrop(size: rootGeo.size)
-                    .frame(width: rootGeo.size.width, height: rootGeo.size.height)
-                    .clipped()
-                    .ignoresSafeArea()
+                .frame(width: safeGeo.size.width, height: safeGeo.size.height)
+                .offset(y: dragDismissOffset)
             }
         }
         .onAppear {
@@ -150,7 +155,7 @@ struct FullScreenLyricsView: View {
                 .lfLiquidGlass(in: Circle())
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, isLandscape ? 24 : 20)
+            .padding(.horizontal, 20)
         }
         .frame(height: isLandscape ? 40 : 48)
         .padding(.top, isLandscape ? 2 : 4)
@@ -280,14 +285,14 @@ struct FullScreenLyricsView: View {
                 Spacer(minLength: 2)
             }
             .frame(width: leftWidth)
-            .padding(.leading, 24)
-            .padding(.bottom, 10)
+            .padding(.bottom, 8)
 
-            // Right Column: Full-height Synchronized Lyrics
+            // Right Column: Full-height Synchronized Lyrics (strictly clipped within column)
             lyricsScrollCanvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.trailing, 14)
+                .clipped()
         }
+        .padding(.horizontal, 20)
     }
 
     private func toggleOrientation(currentlyLandscape: Bool) {
