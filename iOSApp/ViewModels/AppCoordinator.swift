@@ -197,12 +197,12 @@ public final class AppCoordinator {
                 title: snap.title,
                 artist: snap.artist,
                 album: snap.album,
-                artworkURLString: snap.artworkURLString,
                 duration: snap.duration,
                 currentPosition: clamped,
                 networkRTT: 0,
                 isPlaying: snap.isPlaying,
-                source: snap.source
+                source: snap.source,
+                artworkURLString: snap.artworkURLString
             )
         }
         tickSync()
