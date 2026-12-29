@@ -15,7 +15,7 @@ public final class AppCoordinator {
     public var activeLineIndex: Int?
     public var showTranslation: Bool = true
     /// Enabled by default: automatically appears on Lock Screen when music plays & dismisses 60s after pause.
-    public var liveActivityEnabled: Bool = true
+    public var liveActivityEnabled: Bool = false
     public var pipEnabled: Bool = false
     public var statusMessage: String = "尚未播放音樂"
 
@@ -150,15 +150,29 @@ public final class AppCoordinator {
     }
 
     public func toggleLiveActivity(_ enabled: Bool) {
-        liveActivityEnabled = enabled
-        if enabled {
-            if snapshot?.isPlaying == true {
-                pushLiveActivityUpdate(startIfNeeded: true)
-            }
-        } else {
-            cancelPauseDismissTimer()
-            Task { await liveActivity.stop() }
+        liveActivityEnabled = false
+        cancelPauseDismissTimer()
+        Task { await liveActivity.stop() }
+    }
+
+    public func refreshHomeWidget() {
+        syncArtworkToSharedStore(artworkImage)
+        syncSharedStore()
+    }
+
+    private func syncArtworkToSharedStore(_ image: UIImage?) {
+        guard let image else {
+            SharedStore.saveArtworkData(nil)
+            return
         }
+        let targetSide: CGFloat = 180
+        let scale = min(targetSide / max(image.size.width, 1), targetSide / max(image.size.height, 1), 1.0)
+        let newSize = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
+        let renderer = UIGraphicsImageRenderer(size: newSize)
+        let thumb = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: newSize))
+        }
+        SharedStore.saveArtworkData(thumb.jpegData(compressionQuality: 0.72))
     }
 
     public func togglePiP() {
@@ -565,6 +579,7 @@ public final class AppCoordinator {
     }
 
     private func pushLiveActivityUpdate(startIfNeeded: Bool) {
+        return // Dynamic Island / Live Activity disabled per user preference
         guard let snap = snapshot else { return }
         let current = currentLineText ?? (isMarkedInstrumental ? "純音樂欣賞中" : snap.title)
         let prevLineObj: LyricLine? = {

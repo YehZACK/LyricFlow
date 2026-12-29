@@ -264,15 +264,24 @@ struct MainDashboardView: View {
         return VStack(spacing: 0) {
             rowHeader(title: "顯示位置")
 
-            Toggle(isOn: Binding(
-                get: { coordinator.liveActivityEnabled },
-                set: { coordinator.toggleLiveActivity($0) }
-            )) {
-                Label("鎖定畫面與動態島", systemImage: "iphone")
+            HStack {
+                Label("桌面小工具", systemImage: "square.grid.2x2")
                     .font(.system(size: 14, weight: .regular))
+                Spacer()
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    coordinator.refreshHomeWidget()
+                } label: {
+                    Text("立即更新")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .lfLiquidGlass(in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
-            .tint(LFDesign.accent)
-            .padding(.vertical, 11)
+            .padding(.vertical, 9)
 
 
             Divider().overlay(LFDesign.hairline)

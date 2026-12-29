@@ -5,6 +5,5 @@ import WidgetKit
 struct LyricFlowWidgetBundle: WidgetBundle {
     var body: some Widget {
         LyricHomeWidget()
-        LyricLiveActivityWidget()
     }
 }

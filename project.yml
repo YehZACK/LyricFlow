@@ -26,9 +26,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.yehzack.lyricsflowz
         INFOPLIST_KEY_CFBundleDisplayName: "LyricsFlowZ"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_NSSupportsLiveActivities: true
-        INFOPLIST_KEY_NSSupportsLiveActivitiesFrequentUpdates: true
-        INFOPLIST_KEY_NSAppleMusicUsageDescription: "LyricsFlowZ 需要存取音樂播放狀態，以便在主畫面與鎖定畫面即時動態中同步顯示目前播放歌曲的歌詞。"
+        INFOPLIST_KEY_NSAppleMusicUsageDescription: "LyricsFlowZ 需要存取音樂播放狀態，以便在主畫面與桌面小工具中同步顯示目前播放歌曲的歌詞。"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "僅在您手動開啟「識歌模式」時使用麥克風辨識環境音樂，音訊不會被儲存或上傳至第三方伺服器。"
         CODE_SIGN_ENTITLEMENTS: iOSApp/LyricFlow.entitlements
     info:
@@ -39,9 +37,7 @@ targets:
           - CFBundleURLName: com.yehzack.lyricsflowz.spotify
             CFBundleURLSchemes:
               - lyricflow
-        NSSupportsLiveActivities: true
-        NSSupportsLiveActivitiesFrequentUpdates: true
-        NSAppleMusicUsageDescription: "LyricsFlowZ 需要存取音樂播放狀態，以便在主畫面與鎖定畫面即時動態中同步顯示目前播放歌曲的歌詞。"
+        NSAppleMusicUsageDescription: "LyricsFlowZ 需要存取音樂播放狀態，以便在主畫面與桌面小工具中同步顯示目前播放歌曲的歌詞。"
         NSMicrophoneUsageDescription: "僅在您手動開啟「識歌模式」時使用麥克風辨識環境音樂，音訊不會被儲存或上傳至第三方伺服器。"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:

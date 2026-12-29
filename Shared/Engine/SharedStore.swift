@@ -15,6 +15,7 @@ public enum SharedStore {
     private static let lyricsKey = "shared_lyrics_document_v1"
     private static let offsetKey = "shared_total_offset_ms_v1"
     private static let showTranslationKey = "shared_show_translation_v1"
+    private static let artworkKey = "shared_artwork_thumb_v1"
 
     public static func saveState(
         snapshot: PlaybackSnapshot?,
@@ -59,5 +60,20 @@ public enum SharedStore {
 
     public static func loadShowTranslation() -> Bool {
         sharedDefaults.object(forKey: showTranslationKey) as? Bool ?? true
+    }
+
+    public static func saveArtworkData(_ data: Data?) {
+        if let data {
+            sharedDefaults.set(data, forKey: artworkKey)
+        } else {
+            sharedDefaults.removeObject(forKey: artworkKey)
+        }
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
+    }
+
+    public static func loadArtworkData() -> Data? {
+        sharedDefaults.data(forKey: artworkKey)
     }
 }
