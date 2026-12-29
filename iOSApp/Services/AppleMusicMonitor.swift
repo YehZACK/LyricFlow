@@ -35,6 +35,14 @@ public struct UpNextTrackInfo: Sendable, Equatable {
     public let title: String
     public let artist: String
     public let artworkURL: URL?
+    public let artworkData: Data?
+
+    public init(title: String, artist: String, artworkURL: URL? = nil, artworkData: Data? = nil) {
+        self.title = title
+        self.artist = artist
+        self.artworkURL = artworkURL
+        self.artworkData = artworkData
+    }
 }
 
 /// Monitors system Apple Music playback and provides 2-way synced Shuffle & Repeat controls.
@@ -167,29 +175,54 @@ public final class AppleMusicMonitor {
             releaseYear: releaseYear
         )
         onTrackCredits?(credits)
-        syncUpNextQueue()
+        syncUpNextQueue(for: item)
 
         onSnapshot?(snapshot)
         syncPlaybackModes()
     }
 
-    public func syncUpNextQueue() {
-        let queue = SystemMusicPlayer.shared.queue
-        let entries = Array(queue.entries)
-        guard !entries.isEmpty else {
+    /// Resolves the next track in album order via MediaPlayer when playing sequentially from a library album.
+    /// (iOS SystemMusicPlayer.Queue does not expose upcoming queue entries for system-owned Apple Music queues.)
+    public func syncUpNextQueue(for currentItem: MPMediaItem) {
+        guard !currentShuffleEnabled, currentItem.albumPersistentID != 0 else {
             onUpNextChanged?(nil)
             return
         }
-        if let current = queue.currentEntry,
-           let idx = entries.firstIndex(where: { $0.id == current.id }),
-           idx + 1 < entries.count {
-            let next = entries[idx + 1]
-            let info = UpNextTrackInfo(
-                title: next.title,
-                artist: next.subtitle ?? "",
-                artworkURL: next.artwork?.url(width: 120, height: 120)
+        let predicate = MPMediaPropertyPredicate(
+            value: currentItem.albumPersistentID,
+            forProperty: MPMediaItemPropertyAlbumPersistentID
+        )
+        let query = MPMediaQuery.songs()
+        query.addFilterPredicate(predicate)
+        guard let albumItems = query.items, albumItems.count > 1 else {
+            onUpNextChanged?(nil)
+            return
+        }
+        let sorted = albumItems.sorted { a, b in
+            if a.discNumber != b.discNumber {
+                return a.discNumber < b.discNumber
+            }
+            return a.albumTrackNumber < b.albumTrackNumber
+        }
+        if let idx = sorted.firstIndex(where: { $0.persistentID == currentItem.persistentID }),
+           idx + 1 < sorted.count {
+            let nextItem = sorted[idx + 1]
+            let nextTitle = nextItem.title ?? ""
+            guard !nextTitle.isEmpty else {
+                onUpNextChanged?(nil)
+                return
+            }
+            let thumbData = nextItem.artwork?
+                .image(at: CGSize(width: 96, height: 96))?
+                .jpegData(compressionQuality: 0.72)
+            onUpNextChanged?(
+                UpNextTrackInfo(
+                    title: nextTitle,
+                    artist: nextItem.artist ?? "",
+                    artworkURL: nil,
+                    artworkData: thumbData
+                )
             )
-            onUpNextChanged?(info)
         } else {
             onUpNextChanged?(nil)
         }

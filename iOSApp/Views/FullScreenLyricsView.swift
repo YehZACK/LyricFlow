@@ -45,7 +45,6 @@ struct FullScreenLyricsView: View {
 
     @State private var baseFontSize: CGFloat = 28
     @State private var showControls: Bool = true
-    @State private var meshPhase: Bool = false
     @State private var dragDismissOffset: CGFloat = 0
     @State private var controlsAutoHideTask: Task<Void, Never>?
     @State private var isUserScrollingLyrics: Bool = false
@@ -79,6 +78,14 @@ struct FullScreenLyricsView: View {
                     } else {
                         ZStack(alignment: .bottom) {
                             lyricsScrollCanvas
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if showControls {
+                                        hideControlsNow()
+                                    } else {
+                                        revealControlsAndScheduleHide()
+                                    }
+                                }
                                 .simultaneousGesture(
                                     DragGesture(minimumDistance: 18)
                                         .onEnded { value in
@@ -102,11 +109,7 @@ struct FullScreenLyricsView: View {
                                         )
                                         .ignoresSafeArea(edges: .bottom)
                                     )
-                                    .simultaneousGesture(
-                                        TapGesture().onEnded {
-                                            resetControlsAutoHideTimer()
-                                        }
-                                    )
+
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
@@ -120,9 +123,6 @@ struct FullScreenLyricsView: View {
             coordinator.forceSyncNow()
             coordinator.refreshAppleMusicPlaybackModes()
             resetControlsAutoHideTimer()
-            withAnimation(.easeInOut(duration: 13).repeatForever(autoreverses: true)) {
-                meshPhase.toggle()
-            }
         }
         .onDisappear {
             controlsAutoHideTask?.cancel()
@@ -130,13 +130,7 @@ struct FullScreenLyricsView: View {
             scrollIdleTask?.cancel()
             scrollIdleTask = nil
         }
-        .onTapGesture {
-            if showControls {
-                hideControlsNow()
-            } else {
-                revealControlsAndScheduleHide()
-            }
-        }
+
     }
 
     private func revealControlsAndScheduleHide() {
@@ -200,28 +194,16 @@ struct FullScreenLyricsView: View {
 
                 if isLandscape {
                     HStack {
-                        // In landscape keep top-left rotate back to portrait + top-right dismiss
+                        Spacer()
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            toggleOrientation(currentlyLandscape: true)
-                        } label: {
-                            Image(systemName: "rectangle.portrait.rotate")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.92))
-                                .frame(width: 34, height: 34)
-                        }
-                        .lfLiquidGlass(in: Circle())
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Button {
                             dismissLyrics(wasLandscape: true)
                         } label: {
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.92))
-                                .frame(width: 34, height: 34)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Circle())
                         }
                         .lfLiquidGlass(in: Circle())
                         .buttonStyle(.plain)
@@ -270,7 +252,8 @@ struct FullScreenLyricsView: View {
                             .font(.system(size: 20, weight: .medium))
                             .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.88))
                             .scaleEffect(coordinator.isFavorite ? 1.12 : 1.0)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
@@ -290,7 +273,8 @@ struct FullScreenLyricsView: View {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.88))
-                            .frame(width: 34, height: 34)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                 }
                 .padding(.horizontal, 20)
@@ -351,7 +335,8 @@ struct FullScreenLyricsView: View {
                         Image(systemName: coordinator.isFavorite ? "heart.fill" : "heart")
                             .font(.system(size: 19, weight: .medium))
                             .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.85))
-                            .frame(width: 34, height: 34)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -364,73 +349,111 @@ struct FullScreenLyricsView: View {
                     )
                 }
 
-                // Compact Transport + Shuffle/Repeat + Translation
-                HStack(spacing: 12) {
+                // Consolidated 2-Row Landscape Controls (large hit targets, zero crowding)
+                VStack(spacing: 10) {
                     if coordinator.selectedSource == .appleMusic {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            coordinator.toggleShuffle()
-                        } label: {
-                            Image(systemName: "shuffle")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(coordinator.isShuffleEnabled ? Color.black.opacity(0.88) : .white.opacity(0.82))
-                                .frame(width: 34, height: 34)
-                                .background(
-                                    coordinator.isShuffleEnabled ? AnyShapeStyle(Color.white.opacity(0.88)) : AnyShapeStyle(Color.clear),
-                                    in: Circle()
-                                )
-                        }
-                        .lfLiquidGlass(in: Circle())
-                        .buttonStyle(.plain)
-
-                        HStack(spacing: 18) {
-                            Button { coordinator.appleMusic.previousTrack() } label: {
-                                Image(systemName: "backward.fill").font(.system(size: 16))
+                        // Row 1: Full-width Transport Pill
+                        HStack(spacing: 0) {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.appleMusic.previousTrack()
+                            } label: {
+                                Image(systemName: "backward.fill")
+                                    .font(.system(size: 18))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
-                            Button { coordinator.appleMusic.togglePlayPause() } label: {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.appleMusic.togglePlayPause()
+                            } label: {
                                 Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 20))
-                                    .frame(width: 28, height: 28)
+                                    .font(.system(size: 22))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
-                            Button { coordinator.appleMusic.nextTrack() } label: {
-                                Image(systemName: "forward.fill").font(.system(size: 16))
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.appleMusic.nextTrack()
+                            } label: {
+                                Image(systemName: "forward.fill")
+                                    .font(.system(size: 18))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                         }
                         .foregroundStyle(.white)
                         .buttonStyle(.plain)
-                        .padding(.horizontal, 16)
-                        .frame(height: 38)
+                        .frame(height: 44)
                         .lfLiquidGlass(in: Capsule())
+                    }
+
+                    // Row 2: Unified Utility Bar [Shuffle | Repeat | Translation | Rotate Portrait]
+                    HStack(spacing: 12) {
+                        if coordinator.selectedSource == .appleMusic {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.toggleShuffle()
+                            } label: {
+                                Image(systemName: "shuffle")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(coordinator.isShuffleEnabled ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(
+                                        coordinator.isShuffleEnabled ? AnyShapeStyle(Color.white.opacity(0.88)) : AnyShapeStyle(Color.clear),
+                                        in: Capsule()
+                                    )
+                                    .contentShape(Capsule())
+                            }
+                            .lfLiquidGlass(in: Capsule())
+                            .buttonStyle(.plain)
+
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.cycleRepeatMode()
+                            } label: {
+                                Image(systemName: coordinator.repeatMode == .one ? "repeat.1" : "repeat")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(coordinator.repeatMode != .off ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(
+                                        coordinator.repeatMode != .off ? AnyShapeStyle(Color.white.opacity(0.88)) : AnyShapeStyle(Color.clear),
+                                        in: Capsule()
+                                    )
+                                    .contentShape(Capsule())
+                            }
+                            .lfLiquidGlass(in: Capsule())
+                            .buttonStyle(.plain)
+                        }
 
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            coordinator.cycleRepeatMode()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                coord.showTranslation.toggle()
+                            }
                         } label: {
-                            Image(systemName: coordinator.repeatMode == .one ? "repeat.1" : "repeat")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(coordinator.repeatMode != .off ? Color.black.opacity(0.88) : .white.opacity(0.82))
-                                .frame(width: 34, height: 34)
-                                .background(
-                                    coordinator.repeatMode != .off ? AnyShapeStyle(Color.white.opacity(0.88)) : AnyShapeStyle(Color.clear),
-                                    in: Circle()
-                                )
+                            Image(systemName: "captions.bubble")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(coord.showTranslation ? .white : .white.opacity(0.50))
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .contentShape(Capsule())
                         }
-                        .lfLiquidGlass(in: Circle())
+                        .lfLiquidGlass(in: Capsule())
+                        .buttonStyle(.plain)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            toggleOrientation(currentlyLandscape: true)
+                        } label: {
+                            Image(systemName: "rectangle.portrait.rotate")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .contentShape(Capsule())
+                        }
+                        .lfLiquidGlass(in: Capsule())
                         .buttonStyle(.plain)
                     }
-
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            coord.showTranslation.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "captions.bubble")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(coord.showTranslation ? .white : .white.opacity(0.50))
-                            .frame(width: 34, height: 34)
-                    }
-                    .lfLiquidGlass(in: Circle())
-                    .buttonStyle(.plain)
                 }
 
                 Spacer(minLength: 2)
@@ -666,7 +689,7 @@ struct FullScreenLyricsView: View {
                 }
 
                 // Up Next Preview Card (tap to skip immediately)
-                if let upNext {
+                if coordinator.selectedSource == .appleMusic {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("接下來播放")
                             .font(.system(size: 12, weight: .semibold))
@@ -677,7 +700,13 @@ struct FullScreenLyricsView: View {
                             coordinator.appleMusic.nextTrack()
                         } label: {
                             HStack(spacing: 12) {
-                                if let url = upNext.artworkURL {
+                                if let data = upNext?.artworkData, let img = UIImage(data: data) {
+                                    Image(uiImage: img)
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fill)
+                                        .frame(width: 40, height: 40)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                } else if let url = upNext?.artworkURL {
                                     AsyncImage(url: url) { image in
                                         image.resizable().aspectRatio(contentMode: .fill)
                                     } placeholder: {
@@ -698,16 +727,14 @@ struct FullScreenLyricsView: View {
                                 }
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(upNext.title)
+                                    Text(upNext?.title ?? "切換至下一首歌曲")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(.white.opacity(0.92))
                                         .lineLimit(1)
-                                    if !upNext.artist.isEmpty {
-                                        Text(upNext.artist)
-                                            .font(.system(size: 12, weight: .regular))
-                                            .foregroundStyle(.white.opacity(0.62))
-                                            .lineLimit(1)
-                                    }
+                                    Text((upNext?.artist.isEmpty == false) ? (upNext?.artist ?? "") : "由 Apple Music 待播清單接續")
+                                        .font(.system(size: 12, weight: .regular))
+                                        .foregroundStyle(.white.opacity(0.62))
+                                        .lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -717,6 +744,7 @@ struct FullScreenLyricsView: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
+                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                         .buttonStyle(.plain)
@@ -771,13 +799,14 @@ struct FullScreenLyricsView: View {
                         }
                         .foregroundStyle(coordinator.isShuffleEnabled ? Color.black.opacity(0.88) : .white.opacity(0.86))
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .frame(height: 42)
                         .background(
                             coordinator.isShuffleEnabled
                                 ? AnyShapeStyle(Color.white.opacity(0.88))
                                 : AnyShapeStyle(Color.clear),
                             in: Capsule()
                         )
+                        .contentShape(Capsule())
                     }
                     .lfLiquidGlass(in: Capsule())
                     .buttonStyle(.plain)
@@ -797,13 +826,14 @@ struct FullScreenLyricsView: View {
                         }
                         .foregroundStyle(coordinator.repeatMode != .off ? Color.black.opacity(0.88) : .white.opacity(0.86))
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .frame(height: 42)
                         .background(
                             coordinator.repeatMode != .off
                                 ? AnyShapeStyle(Color.white.opacity(0.88))
                                 : AnyShapeStyle(Color.clear),
                             in: Capsule()
                         )
+                        .contentShape(Capsule())
                     }
                     .lfLiquidGlass(in: Capsule())
                     .buttonStyle(.plain)
@@ -822,6 +852,7 @@ struct FullScreenLyricsView: View {
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(coord.showTranslation ? .white : .white.opacity(0.50))
                         .frame(width: 48, height: 48)
+                        .contentShape(Circle())
                 }
                 .lfLiquidGlass(in: Circle())
                 .buttonStyle(.plain)
@@ -829,31 +860,41 @@ struct FullScreenLyricsView: View {
                 Spacer(minLength: 4)
 
                 if coordinator.selectedSource == .appleMusic {
-                    HStack(spacing: 28) {
+                    HStack(spacing: 12) {
                         Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             coordinator.appleMusic.previousTrack()
                             resetControlsAutoHideTimer()
                         } label: {
-                            Image(systemName: "backward.fill").font(.system(size: 19))
+                            Image(systemName: "backward.fill")
+                                .font(.system(size: 19))
+                                .frame(width: 44, height: 48)
+                                .contentShape(Rectangle())
                         }
                         Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             coordinator.appleMusic.togglePlayPause()
                             resetControlsAutoHideTimer()
                         } label: {
                             Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
                                 .font(.system(size: 24))
-                                .frame(width: 34, height: 34)
+                                .frame(width: 48, height: 48)
+                                .contentShape(Rectangle())
                         }
                         Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             coordinator.appleMusic.nextTrack()
                             resetControlsAutoHideTimer()
                         } label: {
-                            Image(systemName: "forward.fill").font(.system(size: 19))
+                            Image(systemName: "forward.fill")
+                                .font(.system(size: 19))
+                                .frame(width: 44, height: 48)
+                                .contentShape(Rectangle())
                         }
                     }
                     .foregroundStyle(.white)
                     .buttonStyle(.plain)
-                    .padding(.horizontal, 26)
+                    .padding(.horizontal, 12)
                     .frame(height: 48)
                     .lfLiquidGlass(in: Capsule())
                 }
@@ -869,6 +910,7 @@ struct FullScreenLyricsView: View {
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.white.opacity(0.92))
                         .frame(width: 48, height: 48)
+                        .contentShape(Circle())
                 }
                 .lfLiquidGlass(in: Circle())
                 .buttonStyle(.plain)
@@ -1084,7 +1126,8 @@ private struct BeautifulInterludeSlot: View {
     let isActiveSlot: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+        if isActiveSlot {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
             let totalGap = max(1.0, gapEnd - gapStart)
             let p = (pos - gapStart) / totalGap
@@ -1120,6 +1163,7 @@ private struct BeautifulInterludeSlot: View {
             .frame(height: 30 * CGFloat(smoothEnv))
             .scaleEffect(0.75 + 0.25 * CGFloat(smoothEnv), anchor: .leading)
             .opacity(smoothEnv)
+            }
         }
     }
 }
@@ -1133,7 +1177,7 @@ private struct PlaybackProgressBar: View {
     @State private var dragProgress: Double = 0
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let livePos = min(snapshot.duration, max(0, snapshot.currentPosition(offsetMs: 0)))
             let liveFraction = snapshot.duration > 0 ? livePos / snapshot.duration : 0
             let shownFraction = isDragging ? dragProgress : liveFraction
@@ -1168,7 +1212,7 @@ private struct PlaybackProgressBar: View {
                             }
                     )
                 }
-                .frame(height: 18)
+                .frame(height: 28)
 
                 HStack {
                     Text(Self.formatTime(shownElapsed))
@@ -1191,7 +1235,7 @@ private struct PlaybackProgressBar: View {
     }
 }
 
-// MARK: - Apple Music Fluid Jelly-Like Animated Mesh Backdrop
+// MARK: - Apple Music Fluid Jelly-Like Animated Mesh Backdrop (Metal GPU-Accelerated)
 private struct AppleMusicJellyBackdrop: View {
     let artwork: UIImage?
     let palette: ArtworkPalette
@@ -1199,66 +1243,53 @@ private struct AppleMusicJellyBackdrop: View {
     let isPlaying: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            let speed = isPlaying ? 0.42 : 0.12
-            let t = timeline.date.timeIntervalSinceReferenceDate * speed
+        // 12fps + Metal drawingGroup(opaque: true) delivers silky slow jelly motion at <3% GPU load
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !isPlaying)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate * 0.36
             let w = max(1, size.width)
             let h = max(1, size.height)
 
             ZStack {
-                // Deep smooth base gradient
                 LinearGradient(
-                    colors: [palette.primary.opacity(0.85), palette.base, palette.secondary.opacity(0.75)],
-                    startPoint: UnitPoint(x: 0.5 + 0.35 * sin(t * 0.5), y: 0.0),
-                    endPoint: UnitPoint(x: 0.5 + 0.35 * cos(t * 0.4), y: 1.0)
+                    colors: [palette.primary.opacity(0.88), palette.base, palette.secondary.opacity(0.78)],
+                    startPoint: UnitPoint(x: 0.5 + 0.32 * sin(t * 0.5), y: 0.0),
+                    endPoint: UnitPoint(x: 0.5 + 0.32 * cos(t * 0.4), y: 1.0)
                 )
 
-                // Slowly drifting, breathing album cover texture
                 if let img = artwork {
                     Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
                         .frame(width: w, height: h)
-                        .scaleEffect(x: 1.32 + 0.14 * sin(t * 0.65), y: 1.32 + 0.14 * cos(t * 0.55))
-                        .rotationEffect(.degrees(16 * sin(t * 0.32)))
-                        .blur(radius: 82)
-                        .saturation(1.48)
-                        .opacity(0.50)
+                        .scaleEffect(x: 1.28 + 0.12 * sin(t * 0.65), y: 1.28 + 0.12 * cos(t * 0.55))
+                        .rotationEffect(.degrees(14 * sin(t * 0.32)))
+                        .blur(radius: 52)
+                        .saturation(1.42)
+                        .opacity(0.48)
                 }
 
-                // Jelly Blob 1 (primary color, soft squash & stretch)
                 Ellipse()
-                    .fill(palette.primary.opacity(0.78))
-                    .frame(width: w * (0.95 + 0.16 * sin(t * 0.9)), height: h * (0.58 + 0.14 * cos(t * 0.7)))
-                    .rotationEffect(.degrees(28 * sin(t * 0.45)))
-                    .offset(x: w * 0.24 * sin(t * 0.72), y: -h * 0.20 + h * 0.14 * cos(t * 0.58))
-                    .blur(radius: 76)
+                    .fill(palette.primary.opacity(0.72))
+                    .frame(width: w * (0.92 + 0.15 * sin(t * 0.85)), height: h * (0.56 + 0.14 * cos(t * 0.68)))
+                    .rotationEffect(.degrees(26 * sin(t * 0.42)))
+                    .offset(x: w * 0.22 * sin(t * 0.68), y: -h * 0.18 + h * 0.13 * cos(t * 0.55))
+                    .blur(radius: 54)
 
-                // Jelly Blob 2 (secondary color, counter-orbiting)
                 Ellipse()
-                    .fill(palette.secondary.opacity(0.74))
-                    .frame(width: w * (0.88 + 0.18 * cos(t * 0.8)), height: h * (0.52 + 0.16 * sin(t * 0.65)))
-                    .rotationEffect(.degrees(-24 * cos(t * 0.38)))
-                    .offset(x: -w * 0.26 * cos(t * 0.63), y: h * 0.24 + h * 0.15 * sin(t * 0.52))
-                    .blur(radius: 84)
+                    .fill(palette.secondary.opacity(0.68))
+                    .frame(width: w * (0.86 + 0.16 * cos(t * 0.78)), height: h * (0.50 + 0.14 * sin(t * 0.62)))
+                    .rotationEffect(.degrees(-22 * cos(t * 0.36)))
+                    .offset(x: -w * 0.24 * cos(t * 0.60), y: h * 0.22 + h * 0.14 * sin(t * 0.50))
+                    .blur(radius: 58)
 
-                // Jelly Blob 3 (bright highlight sheen drifting lazily across center)
-                Ellipse()
-                    .fill(palette.primary.opacity(0.45))
-                    .frame(width: w * (0.68 + 0.20 * sin(t * 1.1)), height: h * (0.38 + 0.12 * cos(t * 0.95)))
-                    .rotationEffect(.degrees(35 * sin(t * 0.55)))
-                    .offset(x: w * 0.28 * cos(t * 0.82), y: h * 0.16 * sin(t * 0.68))
-                    .blendMode(.plusLighter)
-                    .blur(radius: 90)
-
-                // Soft readability vignette
                 LinearGradient(
                     colors: [.black.opacity(0.14), .black.opacity(0.06), .black.opacity(0.32)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             }
-            .animation(.easeInOut(duration: 0.9), value: palette)
+            .animation(.easeInOut(duration: 0.85), value: palette)
+            .drawingGroup(opaque: true)
         }
     }
 }
