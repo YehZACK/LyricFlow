@@ -485,7 +485,7 @@ struct FullScreenLyricsView: View {
     // MARK: - Apple Music Jelly-Style Fluid Album-Art Backdrop
     private func albumColorBackdrop(size: CGSize) -> some View {
         AppleMusicJellyBackdrop(
-            artwork: coordinator.artworkImage,
+            preBlurredArtwork: coordinator.blurredArtworkImage,
             palette: coordinator.artworkPalette,
             size: size,
             isPlaying: coordinator.snapshot?.isPlaying ?? false
@@ -1235,61 +1235,85 @@ private struct PlaybackProgressBar: View {
     }
 }
 
-// MARK: - Apple Music Fluid Jelly-Like Animated Mesh Backdrop (Metal GPU-Accelerated)
+// MARK: - Native iOS 18 MeshGradient + Pre-Baked Texture Jelly Backdrop (Ultra-Low Battery)
 private struct AppleMusicJellyBackdrop: View {
-    let artwork: UIImage?
+    let preBlurredArtwork: UIImage?
     let palette: ArtworkPalette
     let size: CGSize
     let isPlaying: Bool
 
     var body: some View {
-        // 12fps + Metal drawingGroup(opaque: true) delivers silky slow jelly motion at <3% GPU load
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !isPlaying)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate * 0.36
+        // ZERO per-frame .blur() calls! Uses hardware Metal MeshGradient + pure GPU transforms on a pre-baked 96x96 texture.
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !isPlaying)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate * 0.42
             let w = max(1, size.width)
             let h = max(1, size.height)
 
             ZStack {
-                LinearGradient(
-                    colors: [palette.primary.opacity(0.88), palette.base, palette.secondary.opacity(0.78)],
-                    startPoint: UnitPoint(x: 0.5 + 0.32 * sin(t * 0.5), y: 0.0),
-                    endPoint: UnitPoint(x: 0.5 + 0.32 * cos(t * 0.4), y: 1.0)
-                )
+                if #available(iOS 18.0, *) {
+                    let p1x = Float(0.50 + 0.24 * sin(t * 0.65))
+                    let p3y = Float(0.50 + 0.22 * cos(t * 0.58))
+                    let p4x = Float(0.50 + 0.26 * sin(t * 0.82))
+                    let p4y = Float(0.50 + 0.24 * cos(t * 0.71))
+                    let p5y = Float(0.50 - 0.22 * sin(t * 0.62))
+                    let p7x = Float(0.50 - 0.24 * cos(t * 0.54))
 
-                if let img = artwork {
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: w, height: h)
-                        .scaleEffect(x: 1.28 + 0.12 * sin(t * 0.65), y: 1.28 + 0.12 * cos(t * 0.55))
-                        .rotationEffect(.degrees(14 * sin(t * 0.32)))
-                        .blur(radius: 52)
-                        .saturation(1.42)
-                        .opacity(0.48)
+                    MeshGradient(
+                        width: 3,
+                        height: 3,
+                        points: [
+                            SIMD2<Float>(0.0, 0.0), SIMD2<Float>(p1x, 0.0), SIMD2<Float>(1.0, 0.0),
+                            SIMD2<Float>(0.0, p3y), SIMD2<Float>(p4x, p4y), SIMD2<Float>(1.0, p5y),
+                            SIMD2<Float>(0.0, 1.0), SIMD2<Float>(p7x, 1.0), SIMD2<Float>(1.0, 1.0)
+                        ],
+                        colors: [
+                            palette.secondary, palette.primary, palette.accent,
+                            palette.primary, palette.accent, palette.secondary,
+                            palette.base, palette.secondary, palette.base
+                        ],
+                        smoothsColors: true
+                    )
+                } else {
+                    LinearGradient(
+                        colors: [palette.primary, palette.secondary, palette.base],
+                        startPoint: UnitPoint(x: 0.5 + 0.35 * sin(t * 0.5), y: 0.0),
+                        endPoint: UnitPoint(x: 0.5 + 0.35 * cos(t * 0.4), y: 1.0)
+                    )
                 }
 
-                Ellipse()
-                    .fill(palette.primary.opacity(0.72))
-                    .frame(width: w * (0.92 + 0.15 * sin(t * 0.85)), height: h * (0.56 + 0.14 * cos(t * 0.68)))
-                    .rotationEffect(.degrees(26 * sin(t * 0.42)))
-                    .offset(x: w * 0.22 * sin(t * 0.68), y: -h * 0.18 + h * 0.13 * cos(t * 0.55))
-                    .blur(radius: 54)
+                // Counter-rotating pre-blurred album textures: pure GPU affine transforms (~0% GPU overhead)
+                if let preBlurred = preBlurredArtwork {
+                    Image(uiImage: preBlurred)
+                        .resizable()
+                        .interpolation(.medium)
+                        .scaledToFill()
+                        .frame(width: w, height: h)
+                        .scaleEffect(x: 1.45 + 0.14 * sin(t * 0.62), y: 1.45 + 0.14 * cos(t * 0.53))
+                        .rotationEffect(.degrees(t * 5.5))
+                        .offset(x: w * 0.08 * sin(t * 0.45), y: h * 0.06 * cos(t * 0.38))
+                        .opacity(0.42)
+                        .blendMode(.softLight)
 
-                Ellipse()
-                    .fill(palette.secondary.opacity(0.68))
-                    .frame(width: w * (0.86 + 0.16 * cos(t * 0.78)), height: h * (0.50 + 0.14 * sin(t * 0.62)))
-                    .rotationEffect(.degrees(-22 * cos(t * 0.36)))
-                    .offset(x: -w * 0.24 * cos(t * 0.60), y: h * 0.22 + h * 0.14 * sin(t * 0.50))
-                    .blur(radius: 58)
+                    Image(uiImage: preBlurred)
+                        .resizable()
+                        .interpolation(.medium)
+                        .scaledToFill()
+                        .frame(width: w, height: h)
+                        .scaleEffect(x: 1.55 + 0.16 * cos(t * 0.51), y: 1.55 + 0.16 * sin(t * 0.64))
+                        .rotationEffect(.degrees(-t * 4.2 + 90.0))
+                        .offset(x: -w * 0.09 * cos(t * 0.41), y: -h * 0.07 * sin(t * 0.49))
+                        .opacity(0.28)
+                        .blendMode(.screen)
+                }
 
+                // Subtle contrast scrim so white lyrics stay razor-sharp on bright covers
                 LinearGradient(
-                    colors: [.black.opacity(0.14), .black.opacity(0.06), .black.opacity(0.32)],
+                    colors: [.black.opacity(0.18), .black.opacity(0.08), .black.opacity(0.34)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             }
-            .animation(.easeInOut(duration: 0.85), value: palette)
-            .drawingGroup(opaque: true)
+            .animation(.easeInOut(duration: 0.9), value: palette)
         }
     }
 }
