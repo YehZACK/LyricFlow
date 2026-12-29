@@ -5,16 +5,37 @@ import Foundation
 /// Spotify Web API monitor with OAuth 2.0 PKCE, RTT latency compensation, and 429 rate-limit backoff.
 @MainActor
 public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationContextProviding {
-    // Replace with your Spotify Developer Dashboard Client ID
-    public var clientID: String = "YOUR_SPOTIFY_CLIENT_ID"
+    public var clientID: String = UserDefaults.standard.string(forKey: "lf_spotifyClientID") ?? "" {
+        didSet {
+            UserDefaults.standard.set(clientID.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "lf_spotifyClientID")
+        }
+    }
     public let redirectURI: String = "lyricflow://spotify-callback"
     public var onSnapshot: ((PlaybackSnapshot?) -> Void)?
 
-    private var accessToken: String?
+    private var accessToken: String? = UserDefaults.standard.string(forKey: "lf_spotifyAccessToken") {
+        didSet {
+            UserDefaults.standard.set(accessToken, forKey: "lf_spotifyAccessToken")
+        }
+    }
     private var pollingTask: Task<Void, Never>?
     private var codeVerifier: String = ""
 
-    public var isConnected: Bool { accessToken != nil }
+    public var isConnected: Bool {
+        guard let token = accessToken else { return false }
+        return !token.isEmpty
+    }
+
+    public var hasValidClientID: Bool {
+        let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && trimmed != "YOUR_SPOTIFY_CLIENT_ID"
+    }
+
+    public func disconnect() {
+        stopPolling()
+        accessToken = nil
+        onSnapshot?(nil)
+    }
 
     public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         UIApplication.shared.connectedScenes
@@ -24,6 +45,11 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     }
 
     public func authorize() async throws {
+        let trimmedID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty && trimmedID != "YOUR_SPOTIFY_CLIENT_ID" else {
+            throw URLError(.userAuthenticationRequired)
+        }
+        clientID = trimmedID
         codeVerifier = Self.generateCodeVerifier()
         let challenge = Self.codeChallenge(for: codeVerifier)
 

@@ -19,12 +19,12 @@ struct SettingsAndPaywallView: View {
                             GeneralSettingsDetailView()
                                 .environment(coordinator)
                         } label: {
-                            settingsNavRow(title: "一般設定")
+                            settingsNavRow(title: "一般設定", icon: "gearshape.fill", iconBg: Color(white: 0.40))
                         }
                         .buttonStyle(.plain)
                     }
 
-                    // 連結音樂 (matching Screenshot 2 blue checkmark rows)
+                    // 連結音樂 (matching Screenshot 2 blue checkmark rows + colored icons)
                     settingsSection(title: "連結音樂") {
                         ForEach(Array(MusicSource.allCases.enumerated()), id: \.element) { idx, source in
                             if idx > 0 {
@@ -34,7 +34,8 @@ struct SettingsAndPaywallView: View {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 coordinator.switchSource(to: source)
                             } label: {
-                                HStack {
+                                HStack(spacing: 13) {
+                                    iconBadge(systemName: iconForSource(source), color: colorForSource(source))
                                     Text(source.rawValue)
                                         .font(.system(size: 16, weight: .regular))
                                         .foregroundStyle(.white)
@@ -49,36 +50,40 @@ struct SettingsAndPaywallView: View {
                                             .frame(width: 21, height: 21)
                                     }
                                 }
-                                .padding(.vertical, 14)
-                                .padding(.horizontal, 18)
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 16)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
 
-                        if coordinator.selectedSource == .spotify {
-                            Divider().overlay(Color.white.opacity(0.08))
-                            Button {
-                                Task {
-                                    try? await coordinator.spotify.authorize()
-                                    coordinator.spotify.startPolling()
-                                }
-                            } label: {
-                                HStack {
-                                    Text(coordinator.spotify.isConnected ? "已連結 Spotify 帳號" : "登入 Spotify 帳號")
+                        Divider().overlay(Color.white.opacity(0.08))
+                        NavigationLink {
+                            SpotifyConnectView()
+                                .environment(coordinator)
+                        } label: {
+                            HStack(spacing: 13) {
+                                iconBadge(systemName: coordinator.spotify.isConnected ? "checkmark.shield.fill" : "link", color: Color(red: 0.11, green: 0.73, blue: 0.33))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(coordinator.spotify.isConnected ? "已綁定 Spotify 帳號" : "綁定 / 登入 Spotify 帳號")
                                         .font(.system(size: 15, weight: .medium))
-                                        .foregroundStyle(LFDesign.accent)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.32))
+                                        .foregroundStyle(coordinator.spotify.isConnected ? Color(red: 0.19, green: 0.82, blue: 0.35) : LFDesign.accent)
+                                    if !coordinator.spotify.isConnected {
+                                        Text(coordinator.spotify.hasValidClientID ? "點擊進行授權登入" : "點擊填寫 Client ID 並綁定")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.white.opacity(0.48))
+                                    }
                                 }
-                                .padding(.vertical, 14)
-                                .padding(.horizontal, 18)
-                                .contentShape(Rectangle())
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.32))
                             }
-                            .buttonStyle(.plain)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
 
                     // 聯絡我們 & 資訊
@@ -89,12 +94,12 @@ struct SettingsAndPaywallView: View {
                                 items: [
                                     ("鎖定畫面沒有顯示歌詞？", "請確認已在主頁開啟「鎖定畫面與動態島」，並允許 iOS 通知與即時動態權限。"),
                                     ("部分歌曲沒有中文翻譯？", "App 會優先匹配雙語翻譯，若歌曲較新或無翻譯資料，會自動呼叫繁中翻譯補齊。"),
-                                    ("歌詞時間有一點點快或慢？", "可前往「一般設定 → 裝置延遲偏移」微調藍牙耳機或單曲延遲（毫秒）。"),
-                                    ("為什麼星星不會同步到 Apple Music？", "Apple Music 寫入喜好項目需要付費開發者金鑰驗證，目前星星僅記錄於本機。")
+                                    ("歌詞時間有一點點快或慢？", "可前往「一般設定 → 全域歌詞延遲」微調藍牙耳機或 CarPlay 延遲（毫秒）。"),
+                                    ("為什麼星星不會同步到 Apple Music？", "Apple Music 寫入喜好項目需要付費開發者金鑰驗證，目前星星已改為橫向按鈕。")
                                 ]
                             )
                         } label: {
-                            settingsNavRow(title: "常見問題")
+                            settingsNavRow(title: "常見問題", icon: "questionmark.circle.fill", iconBg: Color(red: 0.04, green: 0.52, blue: 1.0))
                         }
                         .buttonStyle(.plain)
 
@@ -109,7 +114,7 @@ struct SettingsAndPaywallView: View {
                                 ]
                             )
                         } label: {
-                            settingsNavRow(title: "回饋")
+                            settingsNavRow(title: "回饋", icon: "bubble.left.and.text.bubble.right.fill", iconBg: Color(red: 1.0, green: 0.58, blue: 0.0))
                         }
                         .buttonStyle(.plain)
 
@@ -125,7 +130,7 @@ struct SettingsAndPaywallView: View {
                                 ]
                             )
                         } label: {
-                            settingsNavRow(title: "關於我們")
+                            settingsNavRow(title: "關於我們", icon: "info.circle.fill", iconBg: Color(red: 0.35, green: 0.34, blue: 0.84))
                         }
                         .buttonStyle(.plain)
                     }
@@ -179,8 +184,9 @@ struct SettingsAndPaywallView: View {
         }
     }
 
-    private func settingsNavRow(title: String) -> some View {
-        HStack {
+    private func settingsNavRow(title: String, icon: String, iconBg: Color) -> some View {
+        HStack(spacing: 13) {
+            iconBadge(systemName: icon, color: iconBg)
             Text(title)
                 .font(.system(size: 16, weight: .regular))
                 .foregroundStyle(.white)
@@ -189,9 +195,33 @@ struct SettingsAndPaywallView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.32))
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
         .contentShape(Rectangle())
+    }
+
+    private func iconBadge(systemName: String, color: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 28, height: 28)
+            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private func iconForSource(_ source: MusicSource) -> String {
+        switch source {
+        case .appleMusic: return "music.note"
+        case .spotify: return "dot.radiowaves.left.and.right"
+        case .shazam: return "waveform.badge.magnifyingglass"
+        }
+    }
+
+    private func colorForSource(_ source: MusicSource) -> Color {
+        switch source {
+        case .appleMusic: return Color(red: 0.98, green: 0.18, blue: 0.28)
+        case .spotify: return Color(red: 0.11, green: 0.73, blue: 0.33)
+        case .shazam: return Color(red: 0.04, green: 0.52, blue: 1.0)
+        }
     }
 }
 
@@ -383,5 +413,170 @@ private struct SettingsInfoPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.black, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+}
+
+
+private struct SpotifyConnectView: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @State private var clientIDInput: String = ""
+    @State private var isConnecting = false
+    @State private var statusText: String?
+    @State private var copiedRedirect = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                // Status Card
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: coordinator.spotify.isConnected ? "checkmark.circle.fill" : "dot.radiowaves.left.and.right")
+                            .font(.system(size: 26))
+                            .foregroundStyle(Color(red: 0.11, green: 0.73, blue: 0.33))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(coordinator.spotify.isConnected ? "已連結 Spotify" : "尚未連結 Spotify")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Text("透過 OAuth 2.0 安全授權，不會儲存你的密碼")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.55))
+                        }
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                // Client ID Input Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Spotify Client ID")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+
+                    TextField("貼上你的 Spotify Client ID", text: $clientIDInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(size: 15, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(12)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    Divider().overlay(Color.white.opacity(0.08))
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Redirect URI（需填入 Spotify 後台）")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.50))
+                            Text(coordinator.spotify.redirectURI)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.90))
+                        }
+                        Spacer()
+                        Button {
+                            UIPasteboard.general.string = coordinator.spotify.redirectURI
+                            copiedRedirect = true
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        } label: {
+                            Text(copiedRedirect ? "已複製" : "複製")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .lfLiquidGlass(in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(18)
+                .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                // Connect / Disconnect Action Button
+                if coordinator.spotify.isConnected {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        coordinator.spotify.disconnect()
+                        statusText = "已解除 Spotify 帳號綁定。"
+                    } label: {
+                        Text("解除綁定 Spotify")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.36))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .lfLiquidGlass(in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        coordinator.spotify.clientID = clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard coordinator.spotify.hasValidClientID else {
+                            statusText = "請先貼上有效的 Spotify Client ID。"
+                            return
+                        }
+                        isConnecting = true
+                        statusText = nil
+                        Task {
+                            do {
+                                try await coordinator.spotify.authorize()
+                                coordinator.switchSource(to: .spotify)
+                                coordinator.spotify.startPolling()
+                                statusText = "綁定成功！已自動切換至 Spotify 同步。"
+                            } catch {
+                                statusText = "授權未完成：\(error.localizedDescription)"
+                            }
+                            isConnecting = false
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isConnecting {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "arrow.up.right.square")
+                            }
+                            Text(isConnecting ? "授權中..." : "前往 Spotify 授權登入")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(red: 0.11, green: 0.73, blue: 0.33), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isConnecting)
+                }
+
+                if let statusText {
+                    Text(statusText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .padding(.horizontal, 8)
+                }
+
+                // Quick Setup Guide
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("如何取得 Spotify Client ID？")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.65))
+                    Text("1. 前往 developer.spotify.com/dashboard 建立 App
+2. 在 Redirect URIs 加入上方「lyricflow://spotify-callback」
+3. 複製 Client ID 貼到上方欄位，按「前往 Spotify 授權登入」即可綁定。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineSpacing(4)
+                }
+                .padding(.horizontal, 8)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+            .padding(.bottom, 32)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .navigationTitle("綁定 Spotify")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.black, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .onAppear {
+            clientIDInput = coordinator.spotify.clientID
+        }
     }
 }
