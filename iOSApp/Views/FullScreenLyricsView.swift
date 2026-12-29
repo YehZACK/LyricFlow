@@ -235,6 +235,18 @@ struct FullScreenLyricsView: View {
                                 }
                             }
                             Divider()
+                            Button("歌詞提前 0.5 秒", systemImage: "backward.frame") {
+                                coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
+                            }
+                            Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
+                                coordinator.updateTrackOffset(coordinator.trackOffsetMs + 500)
+                            }
+                            if coordinator.trackOffsetMs != 0 {
+                                Button("重置歌詞時間（目前 \(Int(coordinator.trackOffsetMs))ms）", systemImage: "arrow.uturn.backward") {
+                                    coordinator.updateTrackOffset(0)
+                                }
+                            }
+                            Divider()
                             Button("小字") { baseFontSize = 23 }
                             Button("標準") { baseFontSize = 28 }
                             Button("大字") { baseFontSize = 33 }
@@ -334,6 +346,18 @@ struct FullScreenLyricsView: View {
                                         coordinator.selectCandidateLyric(first)
                                     }
                                 }
+                            }
+                        }
+                        Divider()
+                        Button("歌詞提前 0.5 秒", systemImage: "backward.frame") {
+                            coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
+                        }
+                        Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
+                            coordinator.updateTrackOffset(coordinator.trackOffsetMs + 500)
+                        }
+                        if coordinator.trackOffsetMs != 0 {
+                            Button("重置歌詞時間（目前 \(Int(coordinator.trackOffsetMs))ms）", systemImage: "arrow.uturn.backward") {
+                                coordinator.updateTrackOffset(0)
                             }
                         }
                         Divider()
@@ -617,18 +641,30 @@ struct FullScreenLyricsView: View {
                         DragGesture(minimumDistance: 8)
                             .onChanged { value in
                                 guard abs(value.translation.height) > abs(value.translation.width) else { return }
-                                scrollIdleTask?.cancel()
                                 if !isUserScrollingLyrics {
                                     withAnimation(.easeOut(duration: 0.22)) {
                                         isUserScrollingLyrics = true
                                     }
                                 }
-                            }
-                            .onEnded { value in
-                                guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                                // Always reschedule return timer in onChanged so cancelled drags NEVER freeze auto-scroll
                                 scrollIdleTask?.cancel()
                                 scrollIdleTask = Task {
-                                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                                    try? await Task.sleep(nanoseconds: 3_200_000_000)
+                                    guard !Task.isCancelled else { return }
+                                    await MainActor.run {
+                                        withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
+                                            isUserScrollingLyrics = false
+                                            if let idx = coordinator.activeLineIndex {
+                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .onEnded { _ in
+                                scrollIdleTask?.cancel()
+                                scrollIdleTask = Task {
+                                    try? await Task.sleep(nanoseconds: 2_800_000_000)
                                     guard !Task.isCancelled else { return }
                                     await MainActor.run {
                                         withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
