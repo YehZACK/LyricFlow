@@ -56,6 +56,8 @@ public final class AppleMusicMonitor {
 
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var observers: [NSObjectProtocol] = []
+    private var upNextTask: Task<Void, Never>?
+    private var lastUpNextTrackID: UInt64 = 0
 
     public init() {}
 
@@ -181,50 +183,152 @@ public final class AppleMusicMonitor {
         syncPlaybackModes()
     }
 
-    /// Resolves the next track in album order via MediaPlayer when playing sequentially from a library album.
-    /// (iOS SystemMusicPlayer.Queue does not expose upcoming queue entries for system-owned Apple Music queues.)
+    /// Resolves the next track in album order:
+    /// 1) Fast local MPMediaQuery for library tracks (instant + embedded artwork)
+    /// 2) Free iTunes Search/Lookup fallback for streaming Apple Music tracks when Shuffle is off
     public func syncUpNextQueue(for currentItem: MPMediaItem) {
-        guard !currentShuffleEnabled, currentItem.albumPersistentID != 0 else {
+        guard !currentShuffleEnabled else {
+            lastUpNextTrackID = 0
+            upNextTask?.cancel()
             onUpNextChanged?(nil)
             return
         }
-        let predicate = MPMediaPropertyPredicate(
-            value: currentItem.albumPersistentID,
-            forProperty: MPMediaItemPropertyAlbumPersistentID
-        )
-        let query = MPMediaQuery.songs()
-        query.addFilterPredicate(predicate)
-        guard let albumItems = query.items, albumItems.count > 1 else {
-            onUpNextChanged?(nil)
-            return
-        }
-        let sorted = albumItems.sorted { a, b in
-            if a.discNumber != b.discNumber {
-                return a.discNumber < b.discNumber
-            }
-            return a.albumTrackNumber < b.albumTrackNumber
-        }
-        if let idx = sorted.firstIndex(where: { $0.persistentID == currentItem.persistentID }),
-           idx + 1 < sorted.count {
-            let nextItem = sorted[idx + 1]
-            let nextTitle = nextItem.title ?? ""
-            guard !nextTitle.isEmpty else {
-                onUpNextChanged?(nil)
-                return
-            }
-            let thumbData = nextItem.artwork?
-                .image(at: CGSize(width: 96, height: 96))?
-                .jpegData(compressionQuality: 0.72)
-            onUpNextChanged?(
-                UpNextTrackInfo(
-                    title: nextTitle,
-                    artist: nextItem.artist ?? "",
-                    artworkURL: nil,
-                    artworkData: thumbData
-                )
+
+        // Tier 1: Local library album order
+        if currentItem.albumPersistentID != 0 {
+            let predicate = MPMediaPropertyPredicate(
+                value: currentItem.albumPersistentID,
+                forProperty: MPMediaItemPropertyAlbumPersistentID
             )
-        } else {
+            let query = MPMediaQuery.songs()
+            query.addFilterPredicate(predicate)
+            if let albumItems = query.items, albumItems.count > 1 {
+                let sorted = albumItems.sorted { a, b in
+                    if a.discNumber != b.discNumber {
+                        return a.discNumber < b.discNumber
+                    }
+                    return a.albumTrackNumber < b.albumTrackNumber
+                }
+                if let idx = sorted.firstIndex(where: { $0.persistentID == currentItem.persistentID }),
+                   idx + 1 < sorted.count {
+                    let nextItem = sorted[idx + 1]
+                    if let nextTitle = nextItem.title, !nextTitle.isEmpty {
+                        lastUpNextTrackID = currentItem.persistentID
+                        upNextTask?.cancel()
+                        let thumbData = nextItem.artwork?
+                            .image(at: CGSize(width: 96, height: 96))?
+                            .jpegData(compressionQuality: 0.72)
+                        onUpNextChanged?(
+                            UpNextTrackInfo(
+                                title: nextTitle,
+                                artist: nextItem.artist ?? "",
+                                artworkURL: nil,
+                                artworkData: thumbData
+                            )
+                        )
+                        return
+                    }
+                }
+            }
+        }
+
+        // Tier 2: Avoid re-fetching the same streaming track repeatedly
+        guard currentItem.persistentID != lastUpNextTrackID else { return }
+        lastUpNextTrackID = currentItem.persistentID
+        let title = currentItem.title ?? ""
+        let artist = currentItem.artist ?? ""
+        let album = currentItem.albumTitle ?? ""
+        let trackNum = currentItem.albumTrackNumber
+
+        guard !title.isEmpty, !album.isEmpty else {
             onUpNextChanged?(nil)
+            return
+        }
+
+        upNextTask?.cancel()
+        let currentPID = currentItem.persistentID
+        upNextTask = Task { [weak self] in
+            let info = await Self.fetchNextAlbumTrackFromITunes(
+                title: title,
+                artist: artist,
+                album: album,
+                currentTrackNumber: trackNum
+            )
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.lastUpNextTrackID == currentPID else { return }
+                self.onUpNextChanged?(info)
+            }
+        }
+    }
+
+    private static func fetchNextAlbumTrackFromITunes(
+        title: String,
+        artist: String,
+        album: String,
+        currentTrackNumber: Int
+    ) async -> UpNextTrackInfo? {
+        let primaryArtist = artist
+            .components(separatedBy: ",")
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? artist
+        let searchTerm = "\(album) \(primaryArtist)"
+
+        var searchComp = URLComponents(string: "https://itunes.apple.com/search")
+        searchComp?.queryItems = [
+            URLQueryItem(name: "term", value: searchTerm),
+            URLQueryItem(name: "entity", value: "album"),
+            URLQueryItem(name: "limit", value: "5")
+        ]
+        guard let searchURL = searchComp?.url else { return nil }
+
+        do {
+            let (sData, sResp) = try await URLSession.shared.data(from: searchURL)
+            guard (sResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            let albumRes = try JSONDecoder().decode(ITunesSearchResponse.self, from: sData)
+            let albumLower = album.lowercased()
+            let bestAlbum = albumRes.results.first {
+                ($0.collectionName ?? "").lowercased() == albumLower
+            } ?? albumRes.results.first
+            guard let collectionID = bestAlbum?.collectionId else { return nil }
+
+            var lookupComp = URLComponents(string: "https://itunes.apple.com/lookup")
+            lookupComp?.queryItems = [
+                URLQueryItem(name: "id", value: String(collectionID)),
+                URLQueryItem(name: "entity", value: "song")
+            ]
+            guard let lookupURL = lookupComp?.url else { return nil }
+            let (lData, lResp) = try await URLSession.shared.data(from: lookupURL)
+            guard (lResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            let lookupRes = try JSONDecoder().decode(ITunesSearchResponse.self, from: lData)
+
+            let tracks = lookupRes.results
+                .filter { $0.wrapperType == "track" && ($0.trackName ?? "").isEmpty == false }
+                .sorted { a, b in
+                    let da = a.discNumber ?? 1
+                    let db = b.discNumber ?? 1
+                    if da != db { return da < db }
+                    return (a.trackNumber ?? 0) < (b.trackNumber ?? 0)
+                }
+
+            let titleLower = title.lowercased()
+            let currentIdx: Int? = tracks.firstIndex { t in
+                let tn = (t.trackName ?? "").lowercased()
+                return tn == titleLower || tn.hasPrefix(titleLower) || titleLower.hasPrefix(tn)
+            } ?? (currentTrackNumber > 0 ? tracks.firstIndex(where: { $0.trackNumber == currentTrackNumber }) : nil)
+
+            guard let idx = currentIdx, idx + 1 < tracks.count else { return nil }
+            let next = tracks[idx + 1]
+            guard let nextTitle = next.trackName, !nextTitle.isEmpty else { return nil }
+            let artURL = next.artworkUrl100.flatMap { URL(string: $0) }
+            return UpNextTrackInfo(
+                title: nextTitle,
+                artist: next.artistName ?? artist,
+                artworkURL: artURL,
+                artworkData: nil
+            )
+        } catch {
+            return nil
         }
     }
 
@@ -303,4 +407,19 @@ public final class AppleMusicMonitor {
             self?.syncPlaybackModes()
         }
     }
+}
+
+
+private struct ITunesSearchResponse: Decodable {
+    struct Entry: Decodable {
+        let wrapperType: String?
+        let collectionId: Int?
+        let collectionName: String?
+        let trackName: String?
+        let artistName: String?
+        let trackNumber: Int?
+        let discNumber: Int?
+        let artworkUrl100: String?
+    }
+    let results: [Entry]
 }

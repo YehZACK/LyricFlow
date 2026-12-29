@@ -1025,8 +1025,8 @@ private struct BeautifulLyricRow: View {
         let textAlignment: TextAlignment = isBackgroundVocal ? .trailing : .leading
 
         VStack(alignment: rowAlignment, spacing: 6) {
-            if isActive, !line.words.isEmpty, let snapshot {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            if isActive, let snapshot {
+                TimelineView(.animation(minimumInterval: line.words.isEmpty ? 1.0 / 30.0 : 1.0 / 60.0, paused: !snapshot.isPlaying)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
                     AppleMusicSweepText(
                         line: line,
@@ -1087,12 +1087,16 @@ private struct AppleMusicSweepText: View {
             }
             return min(1.0, max(0.0, sungChars / Double(totalChars)))
         } else {
-            let rawDur = max(0.8, line.endTime - line.startTime)
-            // Finish illuminating slightly before line end so phrasing feels responsive like Apple Music
-            let effectiveDur = max(0.7, rawDur * 0.88)
-            let linear = min(1.0, max(0.0, (currentPosition - line.startTime) / effectiveDur))
-            // Gentle ease-out curve for silky vocal glide
-            return 1.0 - pow(1.0 - linear, 1.25)
+            // Smooth speech/vocal-cadence weighted sweep when only line timestamps are available:
+            // adapts duration to lyric length & adds subtle breathing hesitation across spaces/punctuation.
+            let rawDur = max(0.9, line.endTime - line.startTime)
+            let charBasedCap = max(1.6, Double(line.text.count) * 0.16)
+            let effectiveDur = min(rawDur * 0.86, max(1.0, charBasedCap))
+            let t = min(1.0, max(0.0, (currentPosition - line.startTime) / effectiveDur))
+            // Subtle sinusoidal phrasing ripple mimics natural syllable cadence
+            let smooth = t * t * (3.0 - 2.0 * t)
+            let cadence = 0.03 * sin(t * .pi * 3.0) * (1.0 - t)
+            return min(1.0, max(0.0, smooth + cadence))
         }
     }
 
@@ -1235,7 +1239,7 @@ private struct PlaybackProgressBar: View {
     }
 }
 
-// MARK: - Native iOS 18 MeshGradient + Pre-Baked Texture Jelly Backdrop (Ultra-Low Battery)
+// MARK: - High-Contrast Apple Music Jelly Backdrop (Deep Shadows + Luminous Pulsing Highlights)
 private struct AppleMusicJellyBackdrop: View {
     let preBlurredArtwork: UIImage?
     let palette: ArtworkPalette
@@ -1243,20 +1247,22 @@ private struct AppleMusicJellyBackdrop: View {
     let isPlaying: Bool
 
     var body: some View {
-        // ZERO per-frame .blur() calls! Uses hardware Metal MeshGradient + pure GPU transforms on a pre-baked 96x96 texture.
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !isPlaying)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate * 0.42
+        // ZERO per-frame .blur() calls! Native Metal MeshGradient + pure GPU transforms on pre-baked 96x96 texture.
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !isPlaying)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate * 0.62
             let w = max(1, size.width)
             let h = max(1, size.height)
+            // Gentle rhythmic breathing ("跳動感") that expands & dims slightly like Apple Music
+            let pulse = 0.5 + 0.5 * sin(t * 1.45)
 
             ZStack {
                 if #available(iOS 18.0, *) {
-                    let p1x = Float(0.50 + 0.24 * sin(t * 0.65))
-                    let p3y = Float(0.50 + 0.22 * cos(t * 0.58))
-                    let p4x = Float(0.50 + 0.26 * sin(t * 0.82))
-                    let p4y = Float(0.50 + 0.24 * cos(t * 0.71))
-                    let p5y = Float(0.50 - 0.22 * sin(t * 0.62))
-                    let p7x = Float(0.50 - 0.24 * cos(t * 0.54))
+                    let p1x = Float(0.48 + 0.28 * sin(t * 0.72))
+                    let p3y = Float(0.45 + 0.28 * cos(t * 0.64))
+                    let p4x = Float(0.50 + 0.30 * sin(t * 0.90))
+                    let p4y = Float(0.46 + 0.26 * cos(t * 0.78))
+                    let p5y = Float(0.55 - 0.28 * sin(t * 0.68))
+                    let p7x = Float(0.52 - 0.28 * cos(t * 0.58))
 
                     MeshGradient(
                         width: 3,
@@ -1267,48 +1273,70 @@ private struct AppleMusicJellyBackdrop: View {
                             SIMD2<Float>(0.0, 1.0), SIMD2<Float>(p7x, 1.0), SIMD2<Float>(1.0, 1.0)
                         ],
                         colors: [
-                            palette.secondary, palette.primary, palette.accent,
-                            palette.primary, palette.accent, palette.secondary,
+                            palette.base, palette.accent.opacity(0.85), palette.secondary,
+                            palette.primary, palette.accent, palette.base,
                             palette.base, palette.secondary, palette.base
                         ],
                         smoothsColors: true
                     )
                 } else {
                     LinearGradient(
-                        colors: [palette.primary, palette.secondary, palette.base],
-                        startPoint: UnitPoint(x: 0.5 + 0.35 * sin(t * 0.5), y: 0.0),
-                        endPoint: UnitPoint(x: 0.5 + 0.35 * cos(t * 0.4), y: 1.0)
+                        colors: [palette.accent, palette.primary, palette.base],
+                        startPoint: UnitPoint(x: 0.5 + 0.35 * sin(t * 0.55), y: 0.0),
+                        endPoint: UnitPoint(x: 0.5 + 0.35 * cos(t * 0.45), y: 1.0)
                     )
                 }
 
-                // Counter-rotating pre-blurred album textures: pure GPU affine transforms (~0% GPU overhead)
+                // Counter-rotating high-contrast pre-blurred artwork lobes (deep darks + bright highlights)
                 if let preBlurred = preBlurredArtwork {
                     Image(uiImage: preBlurred)
                         .resizable()
                         .interpolation(.medium)
                         .scaledToFill()
                         .frame(width: w, height: h)
-                        .scaleEffect(x: 1.45 + 0.14 * sin(t * 0.62), y: 1.45 + 0.14 * cos(t * 0.53))
-                        .rotationEffect(.degrees(t * 5.5))
-                        .offset(x: w * 0.08 * sin(t * 0.45), y: h * 0.06 * cos(t * 0.38))
-                        .opacity(0.42)
-                        .blendMode(.softLight)
+                        .scaleEffect(x: 1.42 + 0.16 * sin(t * 0.68) + 0.06 * pulse,
+                                     y: 1.42 + 0.16 * cos(t * 0.56) + 0.06 * pulse)
+                        .rotationEffect(.degrees(t * 8.0))
+                        .offset(x: w * 0.10 * sin(t * 0.52), y: h * 0.08 * cos(t * 0.44))
+                        .opacity(0.50 + 0.14 * pulse)
+                        .blendMode(.hardLight)
 
                     Image(uiImage: preBlurred)
                         .resizable()
                         .interpolation(.medium)
                         .scaledToFill()
                         .frame(width: w, height: h)
-                        .scaleEffect(x: 1.55 + 0.16 * cos(t * 0.51), y: 1.55 + 0.16 * sin(t * 0.64))
-                        .rotationEffect(.degrees(-t * 4.2 + 90.0))
-                        .offset(x: -w * 0.09 * cos(t * 0.41), y: -h * 0.07 * sin(t * 0.49))
-                        .opacity(0.28)
+                        .scaleEffect(x: 1.56 + 0.18 * cos(t * 0.54),
+                                     y: 1.56 + 0.18 * sin(t * 0.66))
+                        .rotationEffect(.degrees(-t * 6.0 + 110.0))
+                        .offset(x: -w * 0.11 * cos(t * 0.46), y: -h * 0.08 * sin(t * 0.53))
+                        .opacity(0.30 + 0.10 * (1.0 - pulse))
                         .blendMode(.screen)
                 }
 
-                // Subtle contrast scrim so white lyrics stay razor-sharp on bright covers
+                // Drifting bright radial glow orb + deep shadow vignette for authentic Apple Music depth
+                RadialGradient(
+                    colors: [
+                        palette.accent.opacity(0.42 + 0.16 * pulse),
+                        .clear
+                    ],
+                    center: UnitPoint(
+                        x: 0.5 + 0.36 * sin(t * 0.58),
+                        y: 0.34 + 0.24 * cos(t * 0.49)
+                    ),
+                    startRadius: 20,
+                    endRadius: max(w, h) * (0.48 + 0.08 * pulse)
+                )
+                .blendMode(.screen)
+
+                // Strong lower shadow depth so active lyrics pop sharply like Apple Music
                 LinearGradient(
-                    colors: [.black.opacity(0.18), .black.opacity(0.08), .black.opacity(0.34)],
+                    stops: [
+                        .init(color: .black.opacity(0.16), location: 0.0),
+                        .init(color: .black.opacity(0.06), location: 0.38),
+                        .init(color: .black.opacity(0.36), location: 0.78),
+                        .init(color: .black.opacity(0.52), location: 1.0)
+                    ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
