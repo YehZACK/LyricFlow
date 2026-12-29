@@ -1,0 +1,88 @@
+{
+  "identifier": "A1B2C3D4-E5F6-4789-ABCD-000000000001",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "150",
+      "familyShareable": true,
+      "internalID": "lifetime_001",
+      "localizations": [
+        {
+          "description": "一次性買斷，永久解鎖動態島、CarPlay、懸浮窗、自訂主題與跨裝置同步。",
+          "displayName": "終身會員",
+          "locale": "zh_TW"
+        }
+      ],
+      "productID": "com.yourteam.lyricflow.lifetime",
+      "referenceName": "Lifetime Premium",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_locale": "zh_TW",
+    "_storefront": "TWN"
+  },
+  "subscriptionGroups": [
+    {
+      "id": "sub_group_001",
+      "localizations": [],
+      "name": "LyricFlow Premium",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "30",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "monthly_001",
+          "introductoryOffer": {
+            "internalID": "intro_7d_m",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
+          "localizations": [
+            {
+              "description": "月付方案，含 7 天免費試用。",
+              "displayName": "Premium 連續包月",
+              "locale": "zh_TW"
+            }
+          ],
+          "productID": "com.yourteam.lyricflow.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Monthly Premium",
+          "subscriptionGroupID": "sub_group_001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "120",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "yearly_001",
+          "introductoryOffer": {
+            "internalID": "intro_7d_y",
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
+          },
+          "localizations": [
+            {
+              "description": "年付方案，含 7 天免費試用。",
+              "displayName": "Premium 連續包年",
+              "locale": "zh_TW"
+            }
+          ],
+          "productID": "com.yourteam.lyricflow.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Yearly Premium",
+          "subscriptionGroupID": "sub_group_001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

@@ -1,0 +1,178 @@
+import Foundation
+import SwiftData
+
+public enum MusicSource: String, Codable, CaseIterable, Sendable {
+    case appleMusic = "Apple Music"
+    case spotify = "Spotify"
+    case shazam = "識歌模式"
+}
+
+public struct LyricWord: Codable, Hashable, Sendable {
+    public let startTime: TimeInterval
+    public let endTime: TimeInterval
+    public let text: String
+
+    public init(startTime: TimeInterval, endTime: TimeInterval, text: String) {
+        self.startTime = startTime
+        self.endTime = endTime
+        self.text = text
+    }
+}
+
+public struct LyricLine: Codable, Hashable, Identifiable, Sendable {
+    public let id: UUID
+    public let startTime: TimeInterval
+    public let endTime: TimeInterval
+    public let text: String
+    public var translatedText: String?
+    public let words: [LyricWord]
+
+    public init(
+        id: UUID = UUID(),
+        startTime: TimeInterval,
+        endTime: TimeInterval,
+        text: String,
+        translatedText: String? = nil,
+        words: [LyricWord] = []
+    ) {
+        self.id = id
+        self.startTime = startTime
+        self.endTime = endTime
+        self.text = text
+        self.translatedText = translatedText
+        self.words = words
+    }
+}
+
+public struct LyricsDocument: Codable, Hashable, Sendable {
+    public let id: String
+    public let trackTitle: String
+    public let artist: String
+    public let duration: TimeInterval
+    public let sourceName: String
+    public var lines: [LyricLine]
+    public let isSynced: Bool
+    public let isInstrumental: Bool
+
+    public init(
+        id: String,
+        trackTitle: String,
+        artist: String,
+        duration: TimeInterval,
+        sourceName: String,
+        lines: [LyricLine],
+        isSynced: Bool,
+        isInstrumental: Bool = false
+    ) {
+        self.id = id
+        self.trackTitle = trackTitle
+        self.artist = artist
+        self.duration = duration
+        self.sourceName = sourceName
+        self.lines = lines
+        self.isSynced = isSynced
+        self.isInstrumental = isInstrumental
+    }
+
+    public static func instrumental(title: String, artist: String, duration: TimeInterval) -> LyricsDocument {
+        LyricsDocument(
+            id: "instrumental_\(title)_\(artist)",
+            trackTitle: title,
+            artist: artist,
+            duration: duration,
+            sourceName: "純音樂標記",
+            lines: [],
+            isSynced: false,
+            isInstrumental: true
+        )
+    }
+}
+
+/// Anchor-based playback snapshot: eliminates timer drift across track switches.
+public struct PlaybackSnapshot: Codable, Hashable, Sendable {
+    public let trackID: String
+    public let title: String
+    public let artist: String
+    public let album: String
+    public let duration: TimeInterval
+    /// Absolute wall-clock timestamp representing playback position == 0.0s.
+    public let trackStartDate: Date
+    /// Frozen playback position when paused.
+    public let pausedPosition: TimeInterval
+    public let isPlaying: Bool
+    public let source: MusicSource
+    public let artworkURLString: String?
+    public let updatedAt: Date
+
+    public init(
+        trackID: String,
+        title: String,
+        artist: String,
+        album: String = "",
+        duration: TimeInterval,
+        currentPosition: TimeInterval,
+        networkRTT: TimeInterval = 0,
+        isPlaying: Bool,
+        source: MusicSource,
+        artworkURLString: String? = nil,
+        referenceDate: Date = Date()
+    ) {
+        self.trackID = trackID
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.duration = duration
+        let compensatedPosition = max(0, currentPosition + (isPlaying ? networkRTT / 2.0 : 0))
+        self.trackStartDate = referenceDate.addingTimeInterval(-compensatedPosition)
+        self.pausedPosition = compensatedPosition
+        self.isPlaying = isPlaying
+        self.source = source
+        self.artworkURLString = artworkURLString
+        self.updatedAt = referenceDate
+    }
+
+    public func currentPosition(at date: Date = Date(), offsetMs: Double = 0) -> TimeInterval {
+        let base = isPlaying ? date.timeIntervalSince(trackStartDate) : pausedPosition
+        return max(0, base + (offsetMs / 1000.0))
+    }
+}
+
+/// Per-track local preferences: solves repeated instrumental searches, manual offset memory, and locked lyric versions.
+@Model
+public final class TrackPreference {
+    @Attribute(.unique) public var trackKey: String
+    public var isInstrumental: Bool
+    public var offsetMilliseconds: Double
+    public var lockedLyricID: String?
+    public var cachedLyricsJSON: Data?
+    public var updatedAt: Date
+
+    public init(
+        trackKey: String,
+        isInstrumental: Bool = false,
+        offsetMilliseconds: Double = 0,
+        lockedLyricID: String? = nil,
+        cachedLyricsJSON: Data? = nil,
+        updatedAt: Date = Date()
+    ) {
+        self.trackKey = trackKey
+        self.isInstrumental = isInstrumental
+        self.offsetMilliseconds = offsetMilliseconds
+        self.lockedLyricID = lockedLyricID
+        self.cachedLyricsJSON = cachedLyricsJSON
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct AudioRouteProfile: Codable, Hashable, Identifiable, Sendable {
+    public var id: String { routeUID }
+    public let routeUID: String
+    public let displayName: String
+    public var offsetMilliseconds: Double
+
+    public init(routeUID: String, displayName: String, offsetMilliseconds: Double = 0) {
+        self.routeUID = routeUID
+        self.displayName = displayName
+        self.offsetMilliseconds = offsetMilliseconds
+    }
+}

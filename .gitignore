@@ -1,0 +1,21 @@
+# Xcode & Swift
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcuserstate
+xcuserdata/
+
+# Secrets & Certificates (NEVER commit)
+*.p12
+*.cer
+*.mobileprovision
+*.p8
+ExportOptions.plist
+
+# OS
+.DS_Store
+Thumbs.db

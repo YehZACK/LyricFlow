@@ -1,0 +1,313 @@
+import AVFoundation
+import Foundation
+import SwiftData
+import SwiftUI
+
+@MainActor
+@Observable
+public final class AppCoordinator {
+    // Public UI State
+    public var selectedSource: MusicSource = .appleMusic
+    public var snapshot: PlaybackSnapshot?
+    public var lyrics: LyricsDocument?
+    public var candidateLyrics: [LyricsDocument] = []
+    public var activeLineIndex: Int?
+    public var showTranslation: Bool = true
+    public var liveActivityEnabled: Bool = false
+    public var pipEnabled: Bool = false
+    public var statusMessage: String = "尚未播放音樂"
+
+    // Route & Track Offset State (Fixes CarPlay / Bluetooth delay drift)
+    public var currentRoute: AudioRouteProfile
+    public var trackOffsetMs: Double = 0
+    public var isMarkedInstrumental: Bool = false
+
+    // Services
+    public let appleMusic = AppleMusicMonitor()
+    public let spotify = SpotifyMonitor()
+    public let shazam = ShazamMonitor()
+    public let store = StoreManager()
+    private let fetcher = LyricsFetcher()
+    private let syncClock = SyncClockEngine()
+    private let liveActivity = LiveActivityManager()
+    private let pipController = PiPFloatingLyricsController()
+
+    private var modelContext: ModelContext?
+    private var tickTask: Task<Void, Never>?
+    private var lastLoadedTrackKey: String?
+    private var routeObserver: NSObjectProtocol?
+
+    public init() {
+        self.currentRoute = syncClock.currentAudioRoute()
+        wireCallbacks()
+        observeAudioRouteChanges()
+        startTicker()
+    }
+
+    public func attachModelContext(_ context: ModelContext) {
+        self.modelContext = context
+    }
+
+    public func startMonitoring() {
+        appleMusic.stop()
+        spotify.stopPolling()
+        shazam.stop()
+
+        switch selectedSource {
+        case .appleMusic:
+            Task {
+                _ = await appleMusic.requestAuthorization()
+                appleMusic.start()
+            }
+        case .spotify:
+            if spotify.isConnected {
+                spotify.startPolling()
+            } else {
+                statusMessage = "請先登入 Spotify 帳號"
+            }
+        case .shazam:
+            shazam.startSmartListening()
+        }
+    }
+
+    public func switchSource(to source: MusicSource) {
+        selectedSource = source
+        startMonitoring()
+    }
+
+    public func toggleLiveActivity(_ enabled: Bool) {
+        liveActivityEnabled = enabled
+        if enabled {
+            pushLiveActivityUpdate(startIfNeeded: true)
+        } else {
+            Task { await liveActivity.stop() }
+        }
+    }
+
+    public func togglePiP() {
+        if pipController.isActive {
+            pipController.stop()
+            pipEnabled = false
+        } else {
+            let line = currentLineText ?? "等待播放音樂..."
+            pipController.start(initialLine: line, translation: currentTranslatedText)
+            pipEnabled = true
+        }
+    }
+
+    public func updateRouteOffset(_ ms: Double) {
+        currentRoute.offsetMilliseconds = ms
+        syncClock.saveRouteProfile(currentRoute)
+        syncSharedStore()
+    }
+
+    public func updateTrackOffset(_ ms: Double) {
+        trackOffsetMs = ms
+        saveCurrentTrackPreference()
+        syncSharedStore()
+    }
+
+    public func markCurrentTrackInstrumental(_ flag: Bool) {
+        isMarkedInstrumental = flag
+        if let snap = snapshot, flag {
+            lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
+        }
+        saveCurrentTrackPreference()
+        syncSharedStore()
+    }
+
+    public func selectCandidateLyric(_ doc: LyricsDocument) {
+        lyrics = doc
+        isMarkedInstrumental = doc.isInstrumental
+        saveCurrentTrackPreference(lockedID: doc.id, cachedDoc: doc)
+        syncSharedStore()
+    }
+
+    public func manualSearch(title: String, artist: String) async {
+        let dur = snapshot?.duration ?? 210
+        candidateLyrics = await fetcher.searchCandidates(title: title, artist: artist, duration: dur)
+    }
+
+    public func importLocalLyricFile(url: URL) {
+        guard let snap = snapshot else { return }
+        if let doc = try? fetcher.importLocalFile(url: url, trackTitle: snap.title, artist: snap.artist, duration: snap.duration) {
+            selectCandidateLyric(doc)
+        }
+    }
+
+    public var currentLineText: String? {
+        guard let lyrics, let idx = activeLineIndex, lyrics.lines.indices.contains(idx) else { return nil }
+        return lyrics.lines[idx].text
+    }
+
+    public var currentTranslatedText: String? {
+        guard showTranslation, let lyrics, let idx = activeLineIndex, lyrics.lines.indices.contains(idx) else { return nil }
+        return lyrics.lines[idx].translatedText
+    }
+
+    // MARK: - Private Wiring
+    private func wireCallbacks() {
+        appleMusic.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
+        spotify.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
+        shazam.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
+        shazam.onStatusChange = { [weak self] msg in self?.statusMessage = msg }
+    }
+
+    private func observeAudioRouteChanges() {
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.currentRoute = self.syncClock.currentAudioRoute()
+                self.syncSharedStore()
+            }
+        }
+    }
+
+    private func handleSnapshot(_ newSnapshot: PlaybackSnapshot?) {
+        snapshot = newSnapshot
+        guard let snap = newSnapshot else {
+            statusMessage = "目前沒有正在播放的音樂"
+            syncSharedStore()
+            return
+        }
+
+        statusMessage = "\(snap.title) — \(snap.artist)"
+        let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
+
+        if key != lastLoadedTrackKey {
+            lastLoadedTrackKey = key
+            activeLineIndex = nil
+            Task { await loadLyricsForTrack(snap, trackKey: key) }
+        } else {
+            syncSharedStore()
+        }
+    }
+
+    private func loadLyricsForTrack(_ snap: PlaybackSnapshot, trackKey: String) async {
+        // 1. Check local SwiftData TrackPreference first (Fixes repeated instrumental searches)
+        if let pref = fetchTrackPreference(trackKey: trackKey) {
+            trackOffsetMs = pref.offsetMilliseconds
+            isMarkedInstrumental = pref.isInstrumental
+
+            if pref.isInstrumental {
+                lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
+                syncSharedStore()
+                return
+            }
+            if let data = pref.cachedLyricsJSON,
+               let cached = try? JSONDecoder().decode(LyricsDocument.self, from: data) {
+                lyrics = cached
+                syncSharedStore()
+                return
+            }
+        } else {
+            trackOffsetMs = 0
+            isMarkedInstrumental = false
+        }
+
+        // 2. Fetch candidates using +/- 2s Duration Matching
+        let candidates = await fetcher.searchCandidates(
+            title: snap.title,
+            artist: snap.artist,
+            duration: snap.duration
+        )
+        candidateLyrics = candidates
+        lyrics = candidates.first
+        syncSharedStore()
+    }
+
+    private func startTicker() {
+        tickTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 120_000_000) // ~8 fps smooth foreground & PiP tick
+                guard let self else { break }
+                self.tickSync()
+            }
+        }
+    }
+
+    private func tickSync() {
+        guard let snap = snapshot, let doc = lyrics, !doc.lines.isEmpty else { return }
+        let newIndex = syncClock.activeLineIndex(
+            in: doc,
+            snapshot: snap,
+            trackOffsetMs: trackOffsetMs,
+            routeOffsetMs: currentRoute.offsetMilliseconds
+        )
+        if newIndex != activeLineIndex {
+            activeLineIndex = newIndex
+            if pipController.isActive, let text = currentLineText {
+                pipController.updateLyric(primaryText: text, secondaryText: currentTranslatedText)
+            }
+            if liveActivityEnabled {
+                pushLiveActivityUpdate(startIfNeeded: false)
+            }
+        }
+    }
+
+    private func pushLiveActivityUpdate(startIfNeeded: Bool) {
+        guard let snap = snapshot else { return }
+        let current = currentLineText ?? (isMarkedInstrumental ? "純音樂欣賞中" : snap.title)
+        let next: String? = {
+            guard let doc = lyrics, let idx = activeLineIndex, doc.lines.indices.contains(idx + 1) else { return nil }
+            return doc.lines[idx + 1].text
+        }()
+        let pos = snap.currentPosition(offsetMs: trackOffsetMs + currentRoute.offsetMilliseconds)
+        let progress = snap.duration > 0 ? min(1, max(0, pos / snap.duration)) : 0
+
+        let state = LyricActivityAttributes.ContentState(
+            trackTitle: snap.title,
+            artist: snap.artist,
+            currentLine: current,
+            translatedLine: currentTranslatedText,
+            nextLine: next,
+            isPlaying: snap.isPlaying,
+            progress: progress
+        )
+
+        if startIfNeeded && !liveActivity.isRunning {
+            liveActivity.start(sourceName: snap.source.rawValue, initialState: state)
+        } else {
+            Task { await liveActivity.update(state: state) }
+        }
+    }
+
+    private func syncSharedStore() {
+        SharedStore.saveState(
+            snapshot: snapshot,
+            lyrics: lyrics,
+            totalOffsetMs: trackOffsetMs + currentRoute.offsetMilliseconds,
+            showTranslation: showTranslation
+        )
+    }
+
+    // MARK: - SwiftData Persistence
+    private func fetchTrackPreference(trackKey: String) -> TrackPreference? {
+        guard let context = modelContext else { return nil }
+        let descriptor = FetchDescriptor<TrackPreference>(
+            predicate: #Predicate { $0.trackKey == trackKey }
+        )
+        return try? context.fetch(descriptor).first
+    }
+
+    private func saveCurrentTrackPreference(lockedID: String? = nil, cachedDoc: LyricsDocument? = nil) {
+        guard let context = modelContext, let snap = snapshot else { return }
+        let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
+        let pref = fetchTrackPreference(trackKey: key) ?? TrackPreference(trackKey: key)
+        pref.isInstrumental = isMarkedInstrumental
+        pref.offsetMilliseconds = trackOffsetMs
+        if let lockedID { pref.lockedLyricID = lockedID }
+        if let cachedDoc, let data = try? JSONEncoder().encode(cachedDoc) {
+            pref.cachedLyricsJSON = data
+        }
+        pref.updatedAt = Date()
+        if pref.modelContext == nil {
+            context.insert(pref)
+        }
+        try? context.save()
+    }
+}

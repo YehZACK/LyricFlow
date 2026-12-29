@@ -1,0 +1,93 @@
+import Foundation
+#if os(iOS)
+import AVFoundation
+#endif
+
+/// Computes active lyric lines using Anchor Clock + Per-Audio-Route Offset + Per-Track Offset.
+public final class SyncClockEngine: @unchecked Sendable {
+    private let routeStoreKey = "lyricflow_audio_route_offsets_v1"
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = SharedStore.sharedDefaults) {
+        self.defaults = defaults
+    }
+
+    // MARK: - Active Line Lookup (O(log N) binary search)
+    public func activeLineIndex(
+        in document: LyricsDocument,
+        snapshot: PlaybackSnapshot,
+        trackOffsetMs: Double = 0,
+        routeOffsetMs: Double = 0,
+        at date: Date = Date()
+    ) -> Int? {
+        guard !document.lines.isEmpty else { return nil }
+        let totalOffset = trackOffsetMs + routeOffsetMs
+        let position = snapshot.currentPosition(at: date, offsetMs: totalOffset)
+
+        var low = 0
+        var high = document.lines.count - 1
+        var result: Int? = nil
+
+        while low <= high {
+            let mid = (low + high) / 2
+            if document.lines[mid].startTime <= position {
+                result = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return result
+    }
+
+    // MARK: - Automatic Audio Route Detection (CarPlay / AirPods / Speaker)
+    public func currentAudioRoute() -> AudioRouteProfile {
+        #if os(iOS)
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        guard let output = outputs.first else {
+            return loadRouteProfile(uid: "default_speaker", fallbackName: "iPhone 揚聲器")
+        }
+        let uid = "\(output.portType.rawValue)_\(output.uid)"
+        let name: String
+        switch output.portType {
+        case .carAudio:
+            name = "CarPlay (\(output.portName))"
+        case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+            name = "藍牙 (\(output.portName))"
+        case .builtInSpeaker, .builtInReceiver:
+            name = "iPhone 揚聲器"
+        default:
+            name = output.portName
+        }
+        return loadRouteProfile(uid: uid, fallbackName: name)
+        #else
+        return loadRouteProfile(uid: "mac_default", fallbackName: "Mac 音訊輸出")
+        #endif
+    }
+
+    public func loadRouteProfile(uid: String, fallbackName: String) -> AudioRouteProfile {
+        let all = loadAllRouteProfiles()
+        if let existing = all[uid] {
+            return existing
+        }
+        // Provide sensible default compensation for wireless CarPlay / Bluetooth
+        let defaultMs: Double = uid.contains("CarAudio") ? -350 : 0
+        return AudioRouteProfile(routeUID: uid, displayName: fallbackName, offsetMilliseconds: defaultMs)
+    }
+
+    public func saveRouteProfile(_ profile: AudioRouteProfile) {
+        var all = loadAllRouteProfiles()
+        all[profile.routeUID] = profile
+        if let data = try? JSONEncoder().encode(all) {
+            defaults.set(data, forKey: routeStoreKey)
+        }
+    }
+
+    public func loadAllRouteProfiles() -> [String: AudioRouteProfile] {
+        guard let data = defaults.data(forKey: routeStoreKey),
+              let decoded = try? JSONDecoder().decode([String: AudioRouteProfile].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+}

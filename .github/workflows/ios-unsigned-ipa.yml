@@ -1,0 +1,54 @@
+name: iOS Unsigned IPA (Windows + Sideloadly)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (includes Widget & Live Activity extension)
+        run: |
+          xcodebuild build \
+            -project LyricFlow.xcodeproj \
+            -scheme LyricFlow \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package Payload into unsigned .ipa
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/LyricFlow.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../LyricFlow-unsigned.ipa Payload
+          ls -lh ../LyricFlow-unsigned.ipa
+
+      - name: Upload LyricFlow-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LyricFlow-unsigned-ipa
+          path: build/LyricFlow-unsigned.ipa
+          retention-days: 14
