@@ -44,8 +44,8 @@ public final class AppCoordinator {
     private let keepAlive = BackgroundKeepAliveEngine()
     private let pipController = PiPFloatingLyricsController()
 
-    /// Visual lead-time (+350ms) so lyrics switch right on beat.
-    private let defaultLeadOffsetMs: Double = 350
+    /// Zero artificial lead-time so lyrics match the exact audio timestamp (no early jump, no delay).
+    private let defaultLeadOffsetMs: Double = 0
     /// Auto-dismiss Lock Screen Live Activity after 60 seconds of pause/stop.
     private let pauseDismissDelaySeconds: UInt64 = 60
 
@@ -434,7 +434,7 @@ public final class AppCoordinator {
     private func startTicker() {
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 100_000_000) // 10 fps continuous sync
+                try? await Task.sleep(nanoseconds: 50_000_000) // 20 fps tight beat sync
                 guard let self else { break }
                 self.tickSync()
             }

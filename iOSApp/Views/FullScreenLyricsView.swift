@@ -528,7 +528,7 @@ struct FullScreenLyricsView: View {
     private var lyricsScrollCanvas: some View {
         Group {
             if let doc = coordinator.lyrics, !doc.lines.isEmpty {
-                let totalOffsetMs = coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds + 350
+                let totalOffsetMs = coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: 26) {
@@ -1057,8 +1057,9 @@ private struct BeautifulLyricRow: View {
         let textAlignment: TextAlignment = isBackgroundVocal ? .trailing : .leading
 
         VStack(alignment: rowAlignment, spacing: 6) {
-            if isActive, let snapshot {
-                TimelineView(.animation(minimumInterval: line.words.isEmpty ? 1.0 / 30.0 : 1.0 / 60.0, paused: !snapshot.isPlaying)) { timeline in
+            if isActive, !line.words.isEmpty, let snapshot {
+                // Exact syllable-level sweep ONLY when the lyric source provides real word timestamps
+                TimelineView(.animation(paused: !snapshot.isPlaying)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
                     AppleMusicSweepText(
                         line: line,
@@ -1088,7 +1089,7 @@ private struct BeautifulLyricRow: View {
         .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
         .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
         .blur(radius: targetBlur)
-        .animation(.spring(duration: 0.58, bounce: 0.0).delay(cascadeDelay), value: activeIndex)
+        .animation(.spring(duration: 0.30, bounce: 0.0).delay(cascadeDelay), value: activeIndex)
         .animation(.easeOut(duration: 0.24), value: isBrowsing)
     }
 }
@@ -1163,7 +1164,7 @@ private struct BeautifulInterludeSlot: View {
 
     var body: some View {
         if isActiveSlot {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
             let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
             let totalGap = max(1.0, gapEnd - gapStart)
             let p = (pos - gapStart) / totalGap
@@ -1280,7 +1281,7 @@ private struct AppleMusicJellyBackdrop: View {
 
     var body: some View {
         // ZERO per-frame .blur() calls! Native Metal MeshGradient + pure GPU transforms on pre-baked 96x96 texture.
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !isPlaying)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate * 0.62
             let w = max(1, size.width)
             let h = max(1, size.height)
@@ -1406,7 +1407,7 @@ private struct AppleMusicMarqueeText: View {
                     let scrollDuration = distance / speed
                     let cycle = pauseDuration + scrollDuration
 
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
                         let elapsed = max(0, timeline.date.timeIntervalSince(startDate))
                         let phase = elapsed.truncatingRemainder(dividingBy: cycle)
                         let offsetX: CGFloat = phase < pauseDuration
