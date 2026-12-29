@@ -167,68 +167,143 @@ struct FullScreenLyricsView: View {
         }
     }
 
-    // MARK: - Top Header Bar (Left Rotate + Center Swipe-Down Grabber + Right Dismiss)
+    // MARK: - Top Header Bar (Apple Music Style: Always-Visible Track Header in Portrait)
     private func topHeaderBar(isLandscape: Bool) -> some View {
-        ZStack {
-            // Swipe-down grabber zone
-            VStack {
-                Capsule()
-                    .fill(.white.opacity(0.40))
-                    .frame(width: 42, height: 5)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 6)
-                    .onChanged { value in
-                        if value.translation.height > 0 {
-                            dragDismissOffset = value.translation.height
-                        }
-                    }
-                    .onEnded { value in
-                        if value.translation.height > 85 || value.predictedEndTranslation.height > 140 {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            dismissLyrics(wasLandscape: isLandscape)
-                        } else {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                                dragDismissOffset = 0
+        VStack(spacing: 4) {
+            // Center swipe-down grabber bar (swipe down to close page)
+            ZStack {
+                VStack {
+                    Capsule()
+                        .fill(.white.opacity(0.42))
+                        .frame(width: 42, height: 5)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            if value.translation.height > 0 {
+                                dragDismissOffset = value.translation.height
                             }
                         }
+                        .onEnded { value in
+                            if value.translation.height > 85 || value.predictedEndTranslation.height > 140 {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                dismissLyrics(wasLandscape: isLandscape)
+                            } else {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                                    dragDismissOffset = 0
+                                }
+                            }
+                        }
+                )
+
+                if isLandscape {
+                    HStack {
+                        // In landscape keep top-left rotate back to portrait + top-right dismiss
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            toggleOrientation(currentlyLandscape: true)
+                        } label: {
+                            Image(systemName: "rectangle.portrait.rotate")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .frame(width: 34, height: 34)
+                        }
+                        .lfLiquidGlass(in: Circle())
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button {
+                            dismissLyrics(wasLandscape: true)
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .frame(width: 34, height: 34)
+                        }
+                        .lfLiquidGlass(in: Circle())
+                        .buttonStyle(.plain)
                     }
-            )
-
-            HStack {
-                // Top-left Orientation Toggle (Portrait <-> Landscape)
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    toggleOrientation(currentlyLandscape: isLandscape)
-                } label: {
-                    Image(systemName: isLandscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .frame(width: 34, height: 34)
+                    .padding(.horizontal, 20)
                 }
-                .lfLiquidGlass(in: Circle())
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                // Top-right Dismiss Button
-                Button {
-                    dismissLyrics(wasLandscape: isLandscape)
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .frame(width: 34, height: 34)
-                }
-                .lfLiquidGlass(in: Circle())
-                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 20)
+            .frame(height: isLandscape ? 44 : 26)
+            .padding(.top, isLandscape ? 16 : 6)
+
+            // Always-visible Apple Music-style frameless album header (Portrait only; never auto-hides)
+            if !isLandscape {
+                HStack(spacing: 12) {
+                    // Tapping album artwork opens Apple Music
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        openMusicApp()
+                    } label: {
+                        albumThumbnail
+                            .frame(width: 50, height: 50)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
+                    }
+                    .buttonStyle(.plain)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(coordinator.snapshot?.title ?? "等待播放音樂")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Favorite Heart
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
+                            coordinator.toggleFavorite()
+                        }
+                    } label: {
+                        Image(systemName: coordinator.isFavorite ? "heart.fill" : "heart")
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.88))
+                            .scaleEffect(coordinator.isFavorite ? 1.12 : 1.0)
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+
+                    // More / Font Size & Close Menu
+                    Menu {
+                        Button("小字") { baseFontSize = 23 }
+                        Button("標準") { baseFontSize = 28 }
+                        Button("大字") { baseFontSize = 33 }
+                        Divider()
+                        Button("前往 Apple Music", systemImage: "music.note") {
+                            openMusicApp()
+                        }
+                        Button("關閉提詞機", systemImage: "chevron.down") {
+                            dismissLyrics(wasLandscape: false)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.88))
+                            .frame(width: 34, height: 34)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 6)
+            }
         }
-        .frame(height: isLandscape ? 44 : 48)
-        .padding(.top, isLandscape ? 16 : 4)
+    }
+
+    private func openMusicApp() {
+        let urlString = (coordinator.selectedSource == .spotify) ? "spotify://" : "music://"
+        if let url = URL(string: urlString) {
+            UIApplication.shared.open(url)
+        }
     }
 
     // MARK: - Apple Music Style Landscape Split-Screen (Left Artwork + Controls | Right Lyrics)
@@ -242,10 +317,16 @@ struct FullScreenLyricsView: View {
             VStack(spacing: 12) {
                 Spacer(minLength: 2)
 
-                albumThumbnail
-                    .frame(width: artSize, height: artSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    openMusicApp()
+                } label: {
+                    albumThumbnail
+                        .frame(width: artSize, height: artSize)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+                }
+                .buttonStyle(.plain)
 
                 // Title + Artist + Favorite Heart
                 HStack(spacing: 10) {
@@ -545,48 +626,10 @@ struct FullScreenLyricsView: View {
         return min(nextStart, line.startTime + estDur)
     }
 
-    // MARK: - Native iOS 26 Liquid Glass Bottom Dock
+    // MARK: - Auto-Hiding Liquid Glass Bottom Controls (Track Header stays permanently at top)
     private var bottomControlDock: some View {
         @Bindable var coord = coordinator
         return VStack(spacing: 12) {
-            // Glass Track Card: [Artwork] [Title / Artist] ... [Heart]
-            HStack(spacing: 12) {
-                albumThumbnail
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(coordinator.snapshot?.title ?? "等待播放音樂")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.72))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button {
-                    let generator = UIImpactFeedbackGenerator(style: .light)
-                    generator.impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
-                        coordinator.toggleFavorite()
-                    }
-                } label: {
-                    Image(systemName: coordinator.isFavorite ? "heart.fill" : "heart")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.85))
-                        .scaleEffect(coordinator.isFavorite ? 1.12 : 1.0)
-                        .frame(width: 36, height: 36)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-
             // Live Playback Progress Bar (shows current elapsed & remaining time, supports tap/drag seek)
             if let snap = coordinator.snapshot, snap.duration > 0 {
                 PlaybackProgressBar(
@@ -607,6 +650,7 @@ struct FullScreenLyricsView: View {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
                             coordinator.toggleShuffle()
                         }
+                        resetControlsAutoHideTimer()
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "shuffle")
@@ -632,6 +676,7 @@ struct FullScreenLyricsView: View {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
                             coordinator.cycleRepeatMode()
                         }
+                        resetControlsAutoHideTimer()
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: coordinator.repeatMode == .one ? "repeat.1" : "repeat")
@@ -654,12 +699,13 @@ struct FullScreenLyricsView: View {
                 }
             }
 
-            // Separated Liquid Glass Control Row: [Translation]  [Prev | Play/Pause | Next]  [More]
+            // Separated Liquid Glass Control Row: [Translation]  [Prev | Play/Pause | Next]  [Rotate to Landscape]
             HStack(spacing: 14) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         coord.showTranslation.toggle()
                     }
+                    resetControlsAutoHideTimer()
                 } label: {
                     Image(systemName: "captions.bubble")
                         .font(.system(size: 17, weight: .medium))
@@ -673,15 +719,24 @@ struct FullScreenLyricsView: View {
 
                 if coordinator.selectedSource == .appleMusic {
                     HStack(spacing: 28) {
-                        Button { coordinator.appleMusic.previousTrack() } label: {
+                        Button {
+                            coordinator.appleMusic.previousTrack()
+                            resetControlsAutoHideTimer()
+                        } label: {
                             Image(systemName: "backward.fill").font(.system(size: 19))
                         }
-                        Button { coordinator.appleMusic.togglePlayPause() } label: {
+                        Button {
+                            coordinator.appleMusic.togglePlayPause()
+                            resetControlsAutoHideTimer()
+                        } label: {
                             Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
                                 .font(.system(size: 24))
                                 .frame(width: 34, height: 34)
                         }
-                        Button { coordinator.appleMusic.nextTrack() } label: {
+                        Button {
+                            coordinator.appleMusic.nextTrack()
+                            resetControlsAutoHideTimer()
+                        } label: {
                             Image(systemName: "forward.fill").font(.system(size: 19))
                         }
                     }
@@ -694,17 +749,18 @@ struct FullScreenLyricsView: View {
 
                 Spacer(minLength: 4)
 
-                Menu {
-                    Button("小字") { baseFontSize = 23 }
-                    Button("標準") { baseFontSize = 28 }
-                    Button("大字") { baseFontSize = 33 }
+                // Landscape orientation button moved down to bottom right
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    toggleOrientation(currentlyLandscape: false)
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.90))
+                    Image(systemName: "rectangle.landscape.rotate")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.92))
                         .frame(width: 48, height: 48)
                 }
                 .lfLiquidGlass(in: Circle())
+                .buttonStyle(.plain)
             }
         }
     }
