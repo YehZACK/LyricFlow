@@ -28,6 +28,7 @@ public final class AppCoordinator {
     public var repeatMode: PlaybackRepeatMode = .off
     public var trackCredits: TrackCreditsInfo?
     public var upNextTrack: UpNextTrackInfo?
+    public var upNextQueue: [UpNextTrackInfo] = []
     public var artworkImage: UIImage?
     public var blurredArtworkImage: UIImage?
     public var artworkPalette: ArtworkPalette = .fallback
@@ -266,6 +267,10 @@ public final class AppCoordinator {
         appleMusic.onUpNextChanged = { [weak self] next in
             guard let self else { return }
             if self.upNextTrack != next { self.upNextTrack = next }
+        }
+        appleMusic.onUpNextQueueChanged = { [weak self] list in
+            guard let self else { return }
+            if self.upNextQueue != list { self.upNextQueue = list }
         }
         spotify.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }
         shazam.onSnapshot = { [weak self] snap in self?.handleSnapshot(snap) }

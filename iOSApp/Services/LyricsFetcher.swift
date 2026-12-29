@@ -15,7 +15,15 @@ public final class LyricsFetcher: Sendable {
         async let netEaseResults = fetchFromNetEase(title: cleanTitle, artist: cleanArtist, duration: duration)
 
         let combined = (await lrcResults) + (await netEaseResults)
-        return combined.sorted { a, b in
+        var seenInstrumental = false
+        let deduped = combined.filter { doc in
+            if doc.isInstrumental {
+                if seenInstrumental { return false }
+                seenInstrumental = true
+            }
+            return true
+        }
+        return deduped.sorted { a, b in
             if a.isSynced != b.isSynced { return a.isSynced }
 
             let aDelta = abs(a.duration - duration)

@@ -53,6 +53,7 @@ public final class AppleMusicMonitor {
     public var onPlaybackModesChanged: ((Bool, PlaybackRepeatMode) -> Void)?
     public var onTrackCredits: ((TrackCreditsInfo?) -> Void)?
     public var onUpNextChanged: ((UpNextTrackInfo?) -> Void)?
+    public var onUpNextQueueChanged: (([UpNextTrackInfo]) -> Void)?
 
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var observers: [NSObjectProtocol] = []
@@ -146,6 +147,7 @@ public final class AppleMusicMonitor {
             onArtwork?(nil)
             onTrackCredits?(nil)
             onUpNextChanged?(nil)
+            onUpNextQueueChanged?([])
             syncPlaybackModes()
             return
         }
@@ -191,6 +193,7 @@ public final class AppleMusicMonitor {
             lastUpNextTrackID = 0
             upNextTask?.cancel()
             onUpNextChanged?(nil)
+            onUpNextQueueChanged?([])
             return
         }
 
@@ -218,14 +221,19 @@ public final class AppleMusicMonitor {
                         let thumbData = nextItem.artwork?
                             .image(at: CGSize(width: 96, height: 96))?
                             .jpegData(compressionQuality: 0.72)
-                        onUpNextChanged?(
-                            UpNextTrackInfo(
-                                title: nextTitle,
-                                artist: nextItem.artist ?? "",
-                                artworkURL: nil,
-                                artworkData: thumbData
-                            )
+                        let firstInfo = UpNextTrackInfo(
+                            title: nextTitle,
+                            artist: nextItem.artist ?? "",
+                            artworkURL: nil,
+                            artworkData: thumbData
                         )
+                        let queueInfos: [UpNextTrackInfo] = sorted[(idx + 1)..<min(sorted.count, idx + 13)].compactMap { item in
+                            guard let t = item.title, !t.isEmpty else { return nil }
+                            let d = item.artwork?.image(at: CGSize(width: 96, height: 96))?.jpegData(compressionQuality: 0.72)
+                            return UpNextTrackInfo(title: t, artist: item.artist ?? "", artworkURL: nil, artworkData: d)
+                        }
+                        onUpNextChanged?(firstInfo)
+                        onUpNextQueueChanged?(queueInfos)
                         return
                     }
                 }
@@ -248,7 +256,7 @@ public final class AppleMusicMonitor {
         upNextTask?.cancel()
         let currentPID = currentItem.persistentID
         upNextTask = Task { [weak self] in
-            let info = await Self.fetchNextAlbumTrackFromITunes(
+            let queueList = await Self.fetchUpcomingAlbumTracksFromITunes(
                 title: title,
                 artist: artist,
                 album: album,
@@ -257,17 +265,18 @@ public final class AppleMusicMonitor {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self, self.lastUpNextTrackID == currentPID else { return }
-                self.onUpNextChanged?(info)
+                self.onUpNextChanged?(queueList.first)
+                self.onUpNextQueueChanged?(queueList)
             }
         }
     }
 
-    private static func fetchNextAlbumTrackFromITunes(
+    private static func fetchUpcomingAlbumTracksFromITunes(
         title: String,
         artist: String,
         album: String,
         currentTrackNumber: Int
-    ) async -> UpNextTrackInfo? {
+    ) async -> [UpNextTrackInfo] {
         let primaryArtist = artist
             .components(separatedBy: ",")
             .first?
@@ -280,26 +289,26 @@ public final class AppleMusicMonitor {
             URLQueryItem(name: "entity", value: "album"),
             URLQueryItem(name: "limit", value: "5")
         ]
-        guard let searchURL = searchComp?.url else { return nil }
+        guard let searchURL = searchComp?.url else { return [] }
 
         do {
             let (sData, sResp) = try await URLSession.shared.data(from: searchURL)
-            guard (sResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            guard (sResp as? HTTPURLResponse)?.statusCode == 200 else { return [] }
             let albumRes = try JSONDecoder().decode(ITunesSearchResponse.self, from: sData)
             let albumLower = album.lowercased()
             let bestAlbum = albumRes.results.first {
                 ($0.collectionName ?? "").lowercased() == albumLower
             } ?? albumRes.results.first
-            guard let collectionID = bestAlbum?.collectionId else { return nil }
+            guard let collectionID = bestAlbum?.collectionId else { return [] }
 
             var lookupComp = URLComponents(string: "https://itunes.apple.com/lookup")
             lookupComp?.queryItems = [
                 URLQueryItem(name: "id", value: String(collectionID)),
                 URLQueryItem(name: "entity", value: "song")
             ]
-            guard let lookupURL = lookupComp?.url else { return nil }
+            guard let lookupURL = lookupComp?.url else { return [] }
             let (lData, lResp) = try await URLSession.shared.data(from: lookupURL)
-            guard (lResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            guard (lResp as? HTTPURLResponse)?.statusCode == 200 else { return [] }
             let lookupRes = try JSONDecoder().decode(ITunesSearchResponse.self, from: lData)
 
             let tracks = lookupRes.results
@@ -317,18 +326,18 @@ public final class AppleMusicMonitor {
                 return tn == titleLower || tn.hasPrefix(titleLower) || titleLower.hasPrefix(tn)
             } ?? (currentTrackNumber > 0 ? tracks.firstIndex(where: { $0.trackNumber == currentTrackNumber }) : nil)
 
-            guard let idx = currentIdx, idx + 1 < tracks.count else { return nil }
-            let next = tracks[idx + 1]
-            guard let nextTitle = next.trackName, !nextTitle.isEmpty else { return nil }
-            let artURL = next.artworkUrl100.flatMap { URL(string: $0) }
-            return UpNextTrackInfo(
-                title: nextTitle,
-                artist: next.artistName ?? artist,
-                artworkURL: artURL,
-                artworkData: nil
-            )
+            guard let idx = currentIdx, idx + 1 < tracks.count else { return [] }
+            return tracks[(idx + 1)..<min(tracks.count, idx + 13)].compactMap { next in
+                guard let nextTitle = next.trackName, !nextTitle.isEmpty else { return nil }
+                return UpNextTrackInfo(
+                    title: nextTitle,
+                    artist: next.artistName ?? artist,
+                    artworkURL: next.artworkUrl100.flatMap { URL(string: $0) },
+                    artworkData: nil
+                )
+            }
         } catch {
-            return nil
+            return []
         }
     }
 
