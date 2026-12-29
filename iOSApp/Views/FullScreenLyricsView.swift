@@ -168,8 +168,8 @@ struct FullScreenLyricsView: View {
             ZStack {
                 VStack {
                     Capsule()
-                        .fill(.white.opacity(0.42))
-                        .frame(width: 42, height: 5)
+                        .fill(.white.opacity(0.36))
+                        .frame(width: 48, height: 5)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -216,69 +216,75 @@ struct FullScreenLyricsView: View {
 
             // Always-visible Apple Music-style frameless album header (Portrait only; never auto-hides)
             if !isLandscape {
-                HStack(spacing: 12) {
-                    // Tapping album artwork opens Apple Music
+                HStack(spacing: 14) {
+                    // Tapping album artwork opens Apple Music (66x66 matching Apple Music screenshot)
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         openMusicApp()
                     } label: {
                         albumThumbnail
-                            .frame(width: 50, height: 50)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
+                            .frame(width: 66, height: 66)
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .shadow(color: .black.opacity(0.30), radius: 10, y: 4)
                     }
                     .buttonStyle(.plain)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(coordinator.snapshot?.title ?? "等待播放音樂")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.72))
-                            .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        AppleMusicMarqueeText(
+                            text: coordinator.snapshot?.title ?? "等待播放音樂",
+                            font: .system(size: 16, weight: .semibold),
+                            color: .white
+                        )
+                        AppleMusicMarqueeText(
+                            text: coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue,
+                            font: .system(size: 15, weight: .regular),
+                            color: .white.opacity(0.68)
+                        )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    // Favorite Heart
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
-                            coordinator.toggleFavorite()
+                    // Favorite Star (exact Apple Music style + 44pt reliable hit target)
+                    HStack(spacing: 0) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.55)) {
+                                coordinator.toggleFavorite()
+                            }
+                        } label: {
+                            Image(systemName: coordinator.isFavorite ? "star.fill" : "star")
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundStyle(.white.opacity(coordinator.isFavorite ? 1.0 : 0.88))
+                                .scaleEffect(coordinator.isFavorite ? 1.12 : 1.0)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
-                    } label: {
-                        Image(systemName: coordinator.isFavorite ? "heart.fill" : "heart")
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.88))
-                            .scaleEffect(coordinator.isFavorite ? 1.12 : 1.0)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                        .buttonStyle(.plain)
 
-                    // More / Font Size & Close Menu
-                    Menu {
-                        Button("小字") { baseFontSize = 23 }
-                        Button("標準") { baseFontSize = 28 }
-                        Button("大字") { baseFontSize = 33 }
-                        Divider()
-                        Button("前往 Apple Music", systemImage: "music.note") {
-                            openMusicApp()
+                        // More / Font Size & Close Menu
+                        Menu {
+                            Button("小字") { baseFontSize = 23 }
+                            Button("標準") { baseFontSize = 28 }
+                            Button("大字") { baseFontSize = 33 }
+                            Divider()
+                            Button("前往 Apple Music", systemImage: "music.note") {
+                                openMusicApp()
+                            }
+                            Button("關閉提詞機", systemImage: "chevron.down") {
+                                dismissLyrics(wasLandscape: false)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
-                        Button("關閉提詞機", systemImage: "chevron.down") {
-                            dismissLyrics(wasLandscape: false)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 6)
+                .padding(.leading, 26)
+                .padding(.trailing, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
             }
         }
     }
@@ -332,9 +338,9 @@ struct FullScreenLyricsView: View {
                             coordinator.toggleFavorite()
                         }
                     } label: {
-                        Image(systemName: coordinator.isFavorite ? "heart.fill" : "heart")
+                        Image(systemName: coordinator.isFavorite ? "star.fill" : "star")
                             .font(.system(size: 19, weight: .medium))
-                            .foregroundStyle(coordinator.isFavorite ? Color(red: 0.98, green: 0.28, blue: 0.34) : .white.opacity(0.85))
+                            .foregroundStyle(.white.opacity(coordinator.isFavorite ? 1.0 : 0.88))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -1343,5 +1349,110 @@ private struct AppleMusicJellyBackdrop: View {
             }
             .animation(.easeInOut(duration: 0.9), value: palette)
         }
+    }
+}
+
+
+// MARK: - Apple Music Seamless Edge-Faded Marquee Text (~30 pt/s, 2.6s hold)
+private struct AppleMusicMarqueeText: View {
+    let text: String
+    let font: Font
+    let color: Color
+
+    @State private var textWidth: CGFloat = 0
+    @State private var containerWidth: CGFloat = 0
+    @State private var startDate: Date = Date()
+
+    private let spacing: CGFloat = 38
+    private let speed: Double = 30.0        // Apple Music marquee speed (pt/sec)
+    private let pauseDuration: Double = 2.6 // Initial & loop pause (seconds)
+
+    private var needsScroll: Bool {
+        textWidth > containerWidth + 2 && containerWidth > 0
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            Group {
+                if needsScroll {
+                    let distance = Double(textWidth + spacing)
+                    let scrollDuration = distance / speed
+                    let cycle = pauseDuration + scrollDuration
+
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                        let elapsed = max(0, timeline.date.timeIntervalSince(startDate))
+                        let phase = elapsed.truncatingRemainder(dividingBy: cycle)
+                        let offsetX: CGFloat = phase < pauseDuration
+                            ? 0
+                            : -CGFloat((phase - pauseDuration) * speed)
+
+                        HStack(spacing: spacing) {
+                            Text(text)
+                                .font(font)
+                                .foregroundStyle(color)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Text(text)
+                                .font(font)
+                                .foregroundStyle(color)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .offset(x: offsetX)
+                    }
+                    .frame(width: w, alignment: .leading)
+                    .clipped()
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black, location: 0.03),
+                                .init(color: .black, location: 0.88),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                } else {
+                    Text(text)
+                        .font(font)
+                        .foregroundStyle(color)
+                        .lineLimit(1)
+                        .frame(width: w, alignment: .leading)
+                }
+            }
+            .onAppear {
+                containerWidth = w
+                startDate = Date()
+            }
+            .onChange(of: geo.size.width) { _, newW in
+                containerWidth = newW
+            }
+        }
+        .frame(height: 22)
+        .background(
+            Text(text)
+                .font(font)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .hidden()
+                .background(
+                    GeometryReader { textGeo in
+                        Color.clear
+                            .onAppear {
+                                textWidth = textGeo.size.width
+                            }
+                            .onChange(of: text) { _, _ in
+                                textWidth = textGeo.size.width
+                                startDate = Date()
+                            }
+                            .onChange(of: textGeo.size.width) { _, newTW in
+                                textWidth = newTW
+                            }
+                    }
+                )
+        )
     }
 }
