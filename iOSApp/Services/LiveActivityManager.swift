@@ -76,7 +76,13 @@ public final class LiveActivityManager {
         a.currentLine == b.currentLine &&
         a.translatedLine == b.translatedLine &&
         a.nextLine == b.nextLine &&
-        a.isPlaying == b.isPlaying
+        a.isPlaying == b.isPlaying &&
+        a.islandWidthMode == b.islandWidthMode &&
+        a.islandFontSize == b.islandFontSize &&
+        a.useArtworkColor == b.useArtworkColor &&
+        a.showIslandTranslation == b.showIslandTranslation &&
+        a.showLockTranslation == b.showLockTranslation &&
+        a.tintHex == b.tintHex
     }
 
     private func observePushToken(for activity: Activity<LyricActivityAttributes>) {

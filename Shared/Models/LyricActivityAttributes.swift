@@ -16,6 +16,12 @@ public struct LyricActivityAttributes: ActivityAttributes {
         public var isPlaying: Bool
         public var progress: Double
         public var themeID: String
+        public var islandWidthMode: String
+        public var islandFontSize: String
+        public var useArtworkColor: Bool
+        public var showIslandTranslation: Bool
+        public var showLockTranslation: Bool
+        public var tintHex: String?
 
         public init(
             trackTitle: String,
@@ -28,7 +34,13 @@ public struct LyricActivityAttributes: ActivityAttributes {
             nextTranslatedLine: String? = nil,
             isPlaying: Bool,
             progress: Double = 0,
-            themeID: String = "glass"
+            themeID: String = "glass",
+            islandWidthMode: String = "standard",
+            islandFontSize: String = "standard",
+            useArtworkColor: Bool = true,
+            showIslandTranslation: Bool = false,
+            showLockTranslation: Bool = true,
+            tintHex: String? = nil
         ) {
             self.trackTitle = trackTitle
             self.artist = artist
@@ -41,6 +53,12 @@ public struct LyricActivityAttributes: ActivityAttributes {
             self.isPlaying = isPlaying
             self.progress = progress
             self.themeID = themeID
+            self.islandWidthMode = islandWidthMode
+            self.islandFontSize = islandFontSize
+            self.useArtworkColor = useArtworkColor
+            self.showIslandTranslation = showIslandTranslation
+            self.showLockTranslation = showLockTranslation
+            self.tintHex = tintHex
         }
     }
 

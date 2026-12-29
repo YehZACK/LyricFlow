@@ -15,7 +15,27 @@ public final class AppCoordinator {
     public var activeLineIndex: Int?
     public var showTranslation: Bool = true
     /// Enabled by default: automatically appears on Lock Screen when music plays & dismisses 60s after pause.
-    public var liveActivityEnabled: Bool = false
+    public var liveActivityEnabled: Bool = UserDefaults.standard.bool(forKey: "lf_liveActivityEnabled") {
+        didSet { UserDefaults.standard.set(liveActivityEnabled, forKey: "lf_liveActivityEnabled") }
+    }
+    public var lockScreenShowTranslation: Bool = (UserDefaults.standard.object(forKey: "lf_lockShowTrans") as? Bool ?? true) {
+        didSet { UserDefaults.standard.set(lockScreenShowTranslation, forKey: "lf_lockShowTrans"); pushLiveActivityUpdate(startIfNeeded: false) }
+    }
+    public var liveActivityAutoCloseSeconds: Int = UserDefaults.standard.integer(forKey: "lf_liveAutoCloseSec") {
+        didSet { UserDefaults.standard.set(liveActivityAutoCloseSeconds, forKey: "lf_liveAutoCloseSec") }
+    }
+    public var islandWidthMode: String = UserDefaults.standard.string(forKey: "lf_islandWidthMode") ?? "standard" {
+        didSet { UserDefaults.standard.set(islandWidthMode, forKey: "lf_islandWidthMode"); pushLiveActivityUpdate(startIfNeeded: false) }
+    }
+    public var islandFontSize: String = UserDefaults.standard.string(forKey: "lf_islandFontSize") ?? "standard" {
+        didSet { UserDefaults.standard.set(islandFontSize, forKey: "lf_islandFontSize"); pushLiveActivityUpdate(startIfNeeded: false) }
+    }
+    public var islandUseArtworkColor: Bool = (UserDefaults.standard.object(forKey: "lf_islandUseArtColor") as? Bool ?? true) {
+        didSet { UserDefaults.standard.set(islandUseArtworkColor, forKey: "lf_islandUseArtColor"); pushLiveActivityUpdate(startIfNeeded: false) }
+    }
+    public var islandShowTranslation: Bool = UserDefaults.standard.bool(forKey: "lf_islandShowTrans") {
+        didSet { UserDefaults.standard.set(islandShowTranslation, forKey: "lf_islandShowTrans"); pushLiveActivityUpdate(startIfNeeded: false) }
+    }
     public var pipEnabled: Bool = false
     public var statusMessage: String = "尚未播放音樂"
 
@@ -150,9 +170,15 @@ public final class AppCoordinator {
     }
 
     public func toggleLiveActivity(_ enabled: Bool) {
-        liveActivityEnabled = false
-        cancelPauseDismissTimer()
-        Task { await liveActivity.stop() }
+        liveActivityEnabled = enabled
+        if enabled {
+            if snapshot?.isPlaying == true {
+                pushLiveActivityUpdate(startIfNeeded: true)
+            }
+        } else {
+            cancelPauseDismissTimer()
+            Task { await liveActivity.stop() }
+        }
     }
 
     public func refreshHomeWidget() {
@@ -457,10 +483,12 @@ public final class AppCoordinator {
     }
 
     private func schedulePauseDismissIfNeeded() {
+        guard liveActivityAutoCloseSeconds > 0 else { return }
         guard pauseDismissTask == nil else { return }
+        let waitSec = UInt64(liveActivityAutoCloseSeconds)
         pauseDismissTask = Task { [weak self] in
             guard let self else { return }
-            try? await Task.sleep(nanoseconds: self.pauseDismissDelaySeconds * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: waitSec * 1_000_000_000)
             guard !Task.isCancelled else { return }
             if self.snapshot?.isPlaying != true {
                 await self.liveActivity.stop()
@@ -579,7 +607,7 @@ public final class AppCoordinator {
     }
 
     private func pushLiveActivityUpdate(startIfNeeded: Bool) {
-        return // Dynamic Island / Live Activity disabled per user preference
+        guard liveActivityEnabled else { return }
         guard let snap = snapshot else { return }
         let current = currentLineText ?? (isMarkedInstrumental ? "純音樂欣賞中" : snap.title)
         let prevLineObj: LyricLine? = {
@@ -650,5 +678,30 @@ public final class AppCoordinator {
             context.insert(pref)
         }
         try? context.save()
+    }
+
+    public var currentArtworkTintHex: String? {
+        palettePrimaryHex()
+    }
+
+    private func palettePrimaryHex() -> String? {
+        let ui = UIColor(artworkPalette.glowTop)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
+    }
+
+    public var currentDisplayLineText: String {
+        if let idx = activeLineIndex, let lines = lyrics?.lines, lines.indices.contains(idx) {
+            return lines[idx].text
+        }
+        return "Now, I can't keep you from loving him"
+    }
+
+    public var currentDisplayTranslationText: String {
+        if let idx = activeLineIndex, let lines = lyrics?.lines, lines.indices.contains(idx) {
+            return lines[idx].translatedText ?? ""
+        }
+        return "現在，我無法阻止你愛他。"
     }
 }
