@@ -47,18 +47,25 @@ struct FullScreenLyricsView: View {
     @State private var showControls: Bool = true
     @State private var meshPhase: Bool = false
     @State private var dragDismissOffset: CGFloat = 0
+    @State private var controlsAutoHideTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
-            // Full-bleed edge-to-edge backdrop (fills entire screen including Dynamic Island & Home Indicator in both Portrait and Landscape)
+            // 1. Base color fills 100% of physical screen (eliminates any bottom/side black safe-area bar)
+            coordinator.artworkPalette.base
+                .ignoresSafeArea()
+
+            // 2. Full-bleed dynamic album backdrop expanding across all safeAreaInsets
             GeometryReader { fullGeo in
-                albumColorBackdrop(size: fullGeo.size)
-                    .frame(width: fullGeo.size.width, height: fullGeo.size.height)
+                let fullW = fullGeo.size.width + fullGeo.safeAreaInsets.leading + fullGeo.safeAreaInsets.trailing
+                let fullH = fullGeo.size.height + fullGeo.safeAreaInsets.top + fullGeo.safeAreaInsets.bottom
+                albumColorBackdrop(size: CGSize(width: fullW, height: fullH))
+                    .frame(width: fullW, height: fullH)
                     .clipped()
             }
             .ignoresSafeArea()
 
-            // Safe-area-aware foreground content
+            // 3. Safe-area-aware foreground content
             GeometryReader { safeGeo in
                 let isLandscape = safeGeo.size.width > safeGeo.size.height
 
@@ -68,14 +75,38 @@ struct FullScreenLyricsView: View {
                     if isLandscape {
                         landscapeBody(size: safeGeo.size)
                     } else {
-                        lyricsScrollCanvas
+                        ZStack(alignment: .bottom) {
+                            lyricsScrollCanvas
+                                .simultaneousGesture(
+                                    DragGesture(minimumDistance: 18)
+                                        .onEnded { value in
+                                            // Swipe down in the middle area reveals bottom controls & restarts 3s auto-hide
+                                            if value.translation.height > 28 && abs(value.translation.height) > abs(value.translation.width) {
+                                                revealControlsAndScheduleHide()
+                                            }
+                                        }
+                                )
 
-                        if showControls {
-                            bottomControlDock
-                                .padding(.horizontal, 18)
-                                .padding(.top, 6)
-                                .padding(.bottom, 12)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            if showControls {
+                                bottomControlDock
+                                    .padding(.horizontal, 18)
+                                    .padding(.top, 10)
+                                    .padding(.bottom, 12)
+                                    .background(
+                                        LinearGradient(
+                                            colors: [.clear, coordinator.artworkPalette.base.opacity(0.68), coordinator.artworkPalette.base.opacity(0.92)],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                        .ignoresSafeArea(edges: .bottom)
+                                    )
+                                    .simultaneousGesture(
+                                        TapGesture().onEnded {
+                                            resetControlsAutoHideTimer()
+                                        }
+                                    )
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
                         }
                     }
                 }
@@ -86,13 +117,48 @@ struct FullScreenLyricsView: View {
         .onAppear {
             coordinator.forceSyncNow()
             coordinator.refreshAppleMusicPlaybackModes()
+            resetControlsAutoHideTimer()
             withAnimation(.easeInOut(duration: 13).repeatForever(autoreverses: true)) {
                 meshPhase.toggle()
             }
         }
+        .onDisappear {
+            controlsAutoHideTask?.cancel()
+            controlsAutoHideTask = nil
+        }
         .onTapGesture {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                showControls.toggle()
+            if showControls {
+                hideControlsNow()
+            } else {
+                revealControlsAndScheduleHide()
+            }
+        }
+    }
+
+    private func revealControlsAndScheduleHide() {
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+            showControls = true
+        }
+        resetControlsAutoHideTimer()
+    }
+
+    private func hideControlsNow() {
+        controlsAutoHideTask?.cancel()
+        controlsAutoHideTask = nil
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+            showControls = false
+        }
+    }
+
+    private func resetControlsAutoHideTimer() {
+        controlsAutoHideTask?.cancel()
+        controlsAutoHideTask = Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
+                    showControls = false
+                }
             }
         }
     }
@@ -527,6 +593,7 @@ struct FullScreenLyricsView: View {
                     snapshot: snap,
                     onSeek: { targetTime in
                         coordinator.seek(to: targetTime)
+                        resetControlsAutoHideTimer()
                     }
                 )
                 .padding(.horizontal, 4)
