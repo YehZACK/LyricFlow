@@ -48,6 +48,8 @@ struct FullScreenLyricsView: View {
     @State private var meshPhase: Bool = false
     @State private var dragDismissOffset: CGFloat = 0
     @State private var controlsAutoHideTask: Task<Void, Never>?
+    @State private var isUserScrollingLyrics: Bool = false
+    @State private var scrollIdleTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -125,6 +127,8 @@ struct FullScreenLyricsView: View {
         .onDisappear {
             controlsAutoHideTask?.cancel()
             controlsAutoHideTask = nil
+            scrollIdleTask?.cancel()
+            scrollIdleTask = nil
         }
         .onTapGesture {
             if showControls {
@@ -374,53 +378,14 @@ struct FullScreenLyricsView: View {
         dismiss()
     }
 
-    // MARK: - Dynamic Album-Art Color Backdrop (Strictly Clipped)
+    // MARK: - Apple Music Jelly-Style Fluid Album-Art Backdrop
     private func albumColorBackdrop(size: CGSize) -> some View {
-        let palette = coordinator.artworkPalette
-        return ZStack {
-            LinearGradient(
-                colors: [palette.primary, palette.secondary, palette.base],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .animation(.easeInOut(duration: 0.9), value: palette)
-
-            if let img = coordinator.artworkImage {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width, height: size.height)
-                    .scaleEffect(meshPhase ? 1.42 : 1.24)
-                    .rotationEffect(.degrees(meshPhase ? 10 : -8))
-                    .blur(radius: 78)
-                    .saturation(1.35)
-                    .opacity(0.45)
-            }
-
-            Circle()
-                .fill(palette.primary.opacity(0.65))
-                .frame(width: size.width * 1.15, height: size.width * 1.15)
-                .offset(
-                    x: meshPhase ? -size.width * 0.22 : size.width * 0.14,
-                    y: meshPhase ? -size.height * 0.16 : size.height * 0.08
-                )
-                .blur(radius: 85)
-
-            Circle()
-                .fill(palette.secondary.opacity(0.55))
-                .frame(width: size.width * 1.0, height: size.width * 1.0)
-                .offset(
-                    x: meshPhase ? size.width * 0.26 : -size.width * 0.20,
-                    y: meshPhase ? size.height * 0.28 : -size.height * 0.05
-                )
-                .blur(radius: 90)
-
-            LinearGradient(
-                colors: [.black.opacity(0.18), .black.opacity(0.08), .black.opacity(0.36)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
+        AppleMusicJellyBackdrop(
+            artwork: coordinator.artworkImage,
+            palette: coordinator.artworkPalette,
+            size: size,
+            isPlaying: coordinator.snapshot?.isPlaying ?? false
+        )
     }
 
     // MARK: - Immersive Scrolling Lyrics Canvas
@@ -453,11 +418,17 @@ struct FullScreenLyricsView: View {
                                     snapshot: coordinator.snapshot,
                                     offsetMs: totalOffsetMs,
                                     baseFontSize: baseFontSize,
-                                    showTranslation: coordinator.showTranslation
+                                    showTranslation: coordinator.showTranslation,
+                                    isBrowsing: isUserScrollingLyrics
                                 )
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    scrollIdleTask?.cancel()
+                                    scrollIdleTask = nil
+                                    withAnimation(.spring(duration: 0.45, bounce: 0.0)) {
+                                        isUserScrollingLyrics = false
+                                    }
                                     coordinator.seek(to: line.startTime)
                                 }
                                 .id(idx)
@@ -512,8 +483,36 @@ struct FullScreenLyricsView: View {
                             proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
                         }
                     }
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 8)
+                            .onChanged { value in
+                                guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                                scrollIdleTask?.cancel()
+                                if !isUserScrollingLyrics {
+                                    withAnimation(.easeOut(duration: 0.22)) {
+                                        isUserScrollingLyrics = true
+                                    }
+                                }
+                            }
+                            .onEnded { value in
+                                guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                                scrollIdleTask?.cancel()
+                                scrollIdleTask = Task {
+                                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                                    guard !Task.isCancelled else { return }
+                                    await MainActor.run {
+                                        withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
+                                            isUserScrollingLyrics = false
+                                            if let idx = coordinator.activeLineIndex {
+                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                    )
                     .onChange(of: coordinator.activeLineIndex) { _, newIdx in
-                        if let newIdx {
+                        if let newIdx, !isUserScrollingLyrics {
                             // Critically damped spring (bounce: 0) eliminates any weird vertical jitter/rebound
                             withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
                                 proxy.scrollTo(newIdx, anchor: UnitPoint(x: 0.5, y: 0.30))
@@ -746,6 +745,7 @@ private struct BeautifulLyricRow: View {
     let offsetMs: Double
     let baseFontSize: CGFloat
     let showTranslation: Bool
+    let isBrowsing: Bool
 
     private var isBackgroundVocal: Bool {
         let t = line.text.trimmingCharacters(in: .whitespaces)
@@ -766,6 +766,9 @@ private struct BeautifulLyricRow: View {
     }
 
     private var targetOpacity: Double {
+        if isBrowsing {
+            return isActive ? 1.0 : 0.78
+        }
         if isActive { return 1.0 }
         if signedDistance < 0 {
             return absDistance == 1 ? 0.28 : 0.15
@@ -779,6 +782,7 @@ private struct BeautifulLyricRow: View {
     }
 
     private var targetBlur: CGFloat {
+        if isBrowsing { return 0 }
         if isActive { return 0 }
         if signedDistance < 0 {
             return absDistance == 1 ? 2.2 : 4.0
@@ -792,6 +796,7 @@ private struct BeautifulLyricRow: View {
     }
 
     private var targetScale: CGFloat {
+        if isBrowsing { return 1.0 }
         if isActive { return 1.0 }
         switch absDistance {
         case 1: return 0.955
@@ -843,6 +848,7 @@ private struct BeautifulLyricRow: View {
         .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
         .blur(radius: targetBlur)
         .animation(.spring(duration: 0.58, bounce: 0.0).delay(cascadeDelay), value: activeIndex)
+        .animation(.easeOut(duration: 0.24), value: isBrowsing)
     }
 }
 
@@ -1016,5 +1022,77 @@ private struct PlaybackProgressBar: View {
         let mins = total / 60
         let secs = total % 60
         return String(format: "%d:%02d", mins, secs)
+    }
+}
+
+// MARK: - Apple Music Fluid Jelly-Like Animated Mesh Backdrop
+private struct AppleMusicJellyBackdrop: View {
+    let artwork: UIImage?
+    let palette: ArtworkPalette
+    let size: CGSize
+    let isPlaying: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            let speed = isPlaying ? 0.42 : 0.12
+            let t = timeline.date.timeIntervalSinceReferenceDate * speed
+            let w = max(1, size.width)
+            let h = max(1, size.height)
+
+            ZStack {
+                // Deep smooth base gradient
+                LinearGradient(
+                    colors: [palette.primary.opacity(0.85), palette.base, palette.secondary.opacity(0.75)],
+                    startPoint: UnitPoint(x: 0.5 + 0.35 * sin(t * 0.5), y: 0.0),
+                    endPoint: UnitPoint(x: 0.5 + 0.35 * cos(t * 0.4), y: 1.0)
+                )
+
+                // Slowly drifting, breathing album cover texture
+                if let img = artwork {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: w, height: h)
+                        .scaleEffect(x: 1.32 + 0.14 * sin(t * 0.65), y: 1.32 + 0.14 * cos(t * 0.55))
+                        .rotationEffect(.degrees(16 * sin(t * 0.32)))
+                        .blur(radius: 82)
+                        .saturation(1.48)
+                        .opacity(0.50)
+                }
+
+                // Jelly Blob 1 (primary color, soft squash & stretch)
+                Ellipse()
+                    .fill(palette.primary.opacity(0.78))
+                    .frame(width: w * (0.95 + 0.16 * sin(t * 0.9)), height: h * (0.58 + 0.14 * cos(t * 0.7)))
+                    .rotationEffect(.degrees(28 * sin(t * 0.45)))
+                    .offset(x: w * 0.24 * sin(t * 0.72), y: -h * 0.20 + h * 0.14 * cos(t * 0.58))
+                    .blur(radius: 76)
+
+                // Jelly Blob 2 (secondary color, counter-orbiting)
+                Ellipse()
+                    .fill(palette.secondary.opacity(0.74))
+                    .frame(width: w * (0.88 + 0.18 * cos(t * 0.8)), height: h * (0.52 + 0.16 * sin(t * 0.65)))
+                    .rotationEffect(.degrees(-24 * cos(t * 0.38)))
+                    .offset(x: -w * 0.26 * cos(t * 0.63), y: h * 0.24 + h * 0.15 * sin(t * 0.52))
+                    .blur(radius: 84)
+
+                // Jelly Blob 3 (bright highlight sheen drifting lazily across center)
+                Ellipse()
+                    .fill(palette.primary.opacity(0.45))
+                    .frame(width: w * (0.68 + 0.20 * sin(t * 1.1)), height: h * (0.38 + 0.12 * cos(t * 0.95)))
+                    .rotationEffect(.degrees(35 * sin(t * 0.55)))
+                    .offset(x: w * 0.28 * cos(t * 0.82), y: h * 0.16 * sin(t * 0.68))
+                    .blendMode(.plusLighter)
+                    .blur(radius: 90)
+
+                // Soft readability vignette
+                LinearGradient(
+                    colors: [.black.opacity(0.14), .black.opacity(0.06), .black.opacity(0.32)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .animation(.easeInOut(duration: 0.9), value: palette)
+        }
     }
 }
