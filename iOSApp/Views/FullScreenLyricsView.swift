@@ -363,14 +363,30 @@ struct FullScreenLyricsView: View {
             if let doc = coordinator.lyrics, !doc.lines.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
+                        let totalOffsetMs = coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds + 350
                         LazyVStack(alignment: .leading, spacing: 28) {
+                            // Spicy Lyrics / Apple Music 3-dot intro countdown before first lyric starts
+                            if coordinator.activeLineIndex == nil,
+                               let firstLine = doc.lines.first,
+                               firstLine.startTime >= 1.8,
+                               let snap = coordinator.snapshot {
+                                SpicyInterludeDotsView(
+                                    snapshot: snap,
+                                    offsetMs: totalOffsetMs,
+                                    gapStart: 0,
+                                    gapEnd: firstLine.startTime
+                                )
+                                .id(-1)
+                                .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                            }
+
                             ForEach(Array(doc.lines.enumerated()), id: \.element.id) { idx, line in
                                 BeautifulLyricRow(
                                     line: line,
                                     index: idx,
                                     activeIndex: coordinator.activeLineIndex,
                                     snapshot: coordinator.snapshot,
-                                    offsetMs: coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds + 350,
+                                    offsetMs: totalOffsetMs,
                                     baseFontSize: baseFontSize,
                                     showTranslation: coordinator.showTranslation
                                 )
@@ -380,8 +396,32 @@ struct FullScreenLyricsView: View {
                                     coordinator.seek(to: line.startTime)
                                 }
                                 .id(idx)
+
+                                // Spicy Lyrics 3-dot instrumental interlude countdown during long gaps between lines
+                                if coordinator.activeLineIndex == idx,
+                                   idx + 1 < doc.lines.count,
+                                   let snap = coordinator.snapshot {
+                                    let nextStart = doc.lines[idx + 1].startTime
+                                    let vocalEnd: TimeInterval = {
+                                        if let lastWordEnd = line.words.last?.endTime {
+                                            return lastWordEnd
+                                        }
+                                        let estVocalDur = min(4.2, max(2.0, Double(line.text.count) * 0.085))
+                                        return line.startTime + estVocalDur
+                                    }()
+                                    if nextStart - vocalEnd >= 3.2 {
+                                        SpicyInterludeDotsView(
+                                            snapshot: snap,
+                                            offsetMs: totalOffsetMs,
+                                            gapStart: vocalEnd,
+                                            gapEnd: nextStart
+                                        )
+                                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
+                                    }
+                                }
                             }
                         }
+                        .animation(.spring(duration: 0.55, bounce: 0.12), value: coordinator.activeLineIndex)
                         .padding(.horizontal, 22)
                         .padding(.top, 36)
                         .padding(.bottom, 120)
@@ -645,7 +685,7 @@ private struct BeautifulLyricRow: View {
     }
 
     private var signedDistance: Int {
-        guard let activeIndex else { return index == 0 ? 0 : 3 }
+        guard let activeIndex else { return index + 1 }
         return index - activeIndex
     }
 
@@ -800,6 +840,55 @@ private struct AppleMusicSweepText: View {
         .multilineTextAlignment(textAlignment)
         .lineSpacing(3.5)
         .shadow(color: .white.opacity(0.24), radius: 10)
+    }
+}
+
+// MARK: - Spicy Lyrics / Apple Music 3-Dot Musical Interlude Countdown
+private struct SpicyInterludeDotsView: View {
+    let snapshot: PlaybackSnapshot
+    let offsetMs: Double
+    let gapStart: TimeInterval
+    let gapEnd: TimeInterval
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
+            let totalGap = max(0.5, gapEnd - gapStart)
+            let rawProgress = (pos - gapStart) / totalGap
+            let isVisible = pos >= gapStart - 0.05 && pos < gapEnd
+
+            if isVisible {
+                let p = min(1.0, max(0.0, rawProgress))
+                // Final beat pop-out right before next lyric enters
+                let exitScale: CGFloat = p > 0.94 ? max(0.01, CGFloat(1.0 - (p - 0.94) / 0.06)) : 1.0
+                let exitOpacity: Double = p > 0.94 ? max(0.0, 1.0 - (p - 0.94) / 0.06) : 1.0
+
+                HStack(spacing: 11) {
+                    ForEach(0..<3, id: \.self) { dotIdx in
+                        let segStart = Double(dotIdx) / 3.0
+                        let segEnd = Double(dotIdx + 1) / 3.0
+                        let local = min(1.0, max(0.0, (p - segStart) / (segEnd - segStart)))
+                        let isLit = p >= segStart
+                        // Smooth breath swell as each dot lights up in sequence
+                        let dotScale: CGFloat = isLit
+                            ? (0.92 + 0.36 * CGFloat(sin(local * .pi * 0.5)) + 0.08 * CGFloat(sin(local * .pi)))
+                            : 0.78
+                        let dotOpacity: Double = isLit ? (0.34 + 0.66 * local) : 0.30
+                        let glowRadius: CGFloat = isLit ? CGFloat(9.0 * local) : 0
+
+                        Circle()
+                            .fill(Color.white.opacity(dotOpacity))
+                            .frame(width: 12, height: 12)
+                            .scaleEffect(dotScale)
+                            .shadow(color: .white.opacity(isLit ? 0.72 * local : 0), radius: glowRadius)
+                    }
+                }
+                .padding(.vertical, 6)
+                .scaleEffect(exitScale, anchor: .leading)
+                .opacity(exitOpacity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }
 
