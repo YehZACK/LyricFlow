@@ -5,24 +5,32 @@ import UIKit
 private extension View {
     @ViewBuilder
     func lfLiquidGlass<S: InsettableShape>(in shape: S) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             self
                 .glassEffect(.regular.interactive(), in: shape)
         } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.32), .white.opacity(0.08), .white.opacity(0.18)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.7
-                    )
-                )
-                .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+            lfFallbackGlass(in: shape)
         }
+        #else
+        lfFallbackGlass(in: shape)
+        #endif
+    }
+
+    private func lfFallbackGlass<S: InsettableShape>(in shape: S) -> some View {
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.36), .white.opacity(0.08), .white.opacity(0.20)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.8
+                )
+            )
+            .shadow(color: .black.opacity(0.26), radius: 14, y: 6)
     }
 }
 
