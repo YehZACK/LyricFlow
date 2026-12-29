@@ -49,6 +49,8 @@ public final class AppCoordinator {
     private var modelContext: ModelContext?
     private var tickTask: Task<Void, Never>?
     private var pauseDismissTask: Task<Void, Never>?
+    private var lyricLoadTask: Task<Void, Never>?
+    private var translationTask: Task<Void, Never>?
     private var lastLoadedTrackKey: String?
     private var routeObserver: NSObjectProtocol?
     private var modeSyncTickCounter: Int = 0
@@ -282,6 +284,34 @@ public final class AppCoordinator {
 
         statusMessage = "\(snap.title) — \(snap.artist)"
 
+        let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
+        let isNewTrack = (key != lastLoadedTrackKey)
+        if isNewTrack {
+            lastLoadedTrackKey = key
+            lyricLoadTask?.cancel()
+            translationTask?.cancel()
+            // Immediately clear previous track's lyrics so Lock Screen & FullScreen never show stale lyrics
+            lyrics = nil
+            candidateLyrics = []
+            activeLineIndex = nil
+            isMarkedInstrumental = false
+
+            lyricLoadTask = Task { [weak self] in
+                await self?.loadLyricsForTrack(snap, trackKey: key)
+            }
+            if snap.source != .appleMusic {
+                loadRemoteArtworkIfNeeded(from: snap.artworkURLString)
+            }
+            if snap.source == .spotify {
+                Task {
+                    if let liked = await spotify.checkIsTrackLiked(trackID: snap.trackID) {
+                        self.isFavorite = liked
+                        self.saveCurrentTrackPreference()
+                    }
+                }
+            }
+        }
+
         // Auto-show on Lock Screen while playing; auto-dismiss 60s after pausing/stopping
         if snap.isPlaying {
             cancelPauseDismissTimer()
@@ -296,23 +326,7 @@ public final class AppCoordinator {
             schedulePauseDismissIfNeeded()
         }
 
-        let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
-        if key != lastLoadedTrackKey {
-            lastLoadedTrackKey = key
-            activeLineIndex = nil
-            Task { await loadLyricsForTrack(snap, trackKey: key) }
-            if snap.source != .appleMusic {
-                loadRemoteArtworkIfNeeded(from: snap.artworkURLString)
-            }
-            if snap.source == .spotify {
-                Task {
-                    if let liked = await spotify.checkIsTrackLiked(trackID: snap.trackID) {
-                        self.isFavorite = liked
-                        self.saveCurrentTrackPreference()
-                    }
-                }
-            }
-        } else {
+        if !isNewTrack {
             syncSharedStore()
         }
     }
@@ -353,7 +367,9 @@ public final class AppCoordinator {
             }
             if let data = pref.cachedLyricsJSON,
                let cached = try? JSONDecoder().decode(LyricsDocument.self, from: data) {
+                guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
                 lyrics = cached
+                tickSync()
                 syncSharedStore()
                 if liveActivityEnabled && snap.isPlaying {
                     pushLiveActivityUpdate(startIfNeeded: true)
@@ -374,8 +390,10 @@ public final class AppCoordinator {
             artist: snap.artist,
             duration: snap.duration
         )
+        guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
         candidateLyrics = candidates
         lyrics = candidates.first
+        tickSync()
         syncSharedStore()
         if liveActivityEnabled && snap.isPlaying {
             pushLiveActivityUpdate(startIfNeeded: true)
@@ -387,15 +405,15 @@ public final class AppCoordinator {
 
     private func triggerTranslationIfNeeded(for doc: LyricsDocument, trackKey: String) {
         guard showTranslation, translator.needsTranslation(doc) else { return }
-        Task {
+        translationTask?.cancel()
+        translationTask = Task {
             let translated = await translator.translateToTraditionalChinese(doc)
-            if self.lastLoadedTrackKey == trackKey {
-                self.lyrics = translated
-                self.saveCurrentTrackPreference(cachedDoc: translated)
-                self.syncSharedStore()
-                if self.liveActivityEnabled && self.snapshot?.isPlaying == true {
-                    self.pushLiveActivityUpdate(startIfNeeded: true)
-                }
+            guard !Task.isCancelled, self.lastLoadedTrackKey == trackKey else { return }
+            self.lyrics = translated
+            self.saveCurrentTrackPreference(cachedDoc: translated)
+            self.syncSharedStore()
+            if self.liveActivityEnabled && self.snapshot?.isPlaying == true {
+                self.pushLiveActivityUpdate(startIfNeeded: true)
             }
         }
     }
@@ -413,7 +431,7 @@ public final class AppCoordinator {
     private func tickSync() {
         if selectedSource == .appleMusic {
             modeSyncTickCounter += 1
-            if modeSyncTickCounter >= 10 {
+            if modeSyncTickCounter >= 4 {
                 modeSyncTickCounter = 0
                 appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: snapshot)
             }
@@ -444,8 +462,11 @@ public final class AppCoordinator {
             return doc.lines[idx - 1]
         }()
         let nextLineObj: LyricLine? = {
-            guard let doc = lyrics, let idx = activeLineIndex, doc.lines.indices.contains(idx + 1) else { return nil }
-            return doc.lines[idx + 1]
+            guard let doc = lyrics else { return nil }
+            if let idx = activeLineIndex {
+                return doc.lines.indices.contains(idx + 1) ? doc.lines[idx + 1] : nil
+            }
+            return doc.lines.first
         }()
         let pos = snap.currentPosition(offsetMs: trackOffsetMs + currentRoute.offsetMilliseconds + defaultLeadOffsetMs)
         let progress = snap.duration > 0 ? min(1, max(0, pos / snap.duration)) : 0
