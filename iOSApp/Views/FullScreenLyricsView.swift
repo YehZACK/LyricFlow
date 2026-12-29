@@ -427,23 +427,22 @@ struct FullScreenLyricsView: View {
     private var lyricsScrollCanvas: some View {
         Group {
             if let doc = coordinator.lyrics, !doc.lines.isEmpty {
+                let totalOffsetMs = coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds + 350
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        let totalOffsetMs = coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds + 350
-                        LazyVStack(alignment: .leading, spacing: 28) {
-                            // Spicy Lyrics / Apple Music 3-dot intro countdown before first lyric starts
-                            if coordinator.activeLineIndex == nil,
-                               let firstLine = doc.lines.first,
-                               firstLine.startTime >= 1.8,
+                        LazyVStack(alignment: .leading, spacing: 26) {
+                            // Intro interlude: ONLY shown for real musical intros >= 5.0s (Apple Music / beautiful-lyrics rule)
+                            if let firstLine = doc.lines.first,
+                               firstLine.startTime >= 5.0,
                                let snap = coordinator.snapshot {
-                                SpicyInterludeDotsView(
+                                BeautifulInterludeSlot(
                                     snapshot: snap,
                                     offsetMs: totalOffsetMs,
-                                    gapStart: 0,
-                                    gapEnd: firstLine.startTime
+                                    gapStart: 0.4,
+                                    gapEnd: firstLine.startTime,
+                                    isActiveSlot: coordinator.activeLineIndex == nil
                                 )
                                 .id(-1)
-                                .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
                             }
 
                             ForEach(Array(doc.lines.enumerated()), id: \.element.id) { idx, line in
@@ -463,34 +462,26 @@ struct FullScreenLyricsView: View {
                                 }
                                 .id(idx)
 
-                                // Spicy Lyrics 3-dot instrumental interlude countdown during long gaps between lines
-                                if coordinator.activeLineIndex == idx,
-                                   idx + 1 < doc.lines.count,
-                                   let snap = coordinator.snapshot {
+                                // Instrumental interlude slot: ONLY for real musical gaps >= 5.0s after vocal ends
+                                if idx + 1 < doc.lines.count, let snap = coordinator.snapshot {
                                     let nextStart = doc.lines[idx + 1].startTime
-                                    let vocalEnd: TimeInterval = {
-                                        if let lastWordEnd = line.words.last?.endTime {
-                                            return lastWordEnd
-                                        }
-                                        let estVocalDur = min(4.2, max(2.0, Double(line.text.count) * 0.085))
-                                        return line.startTime + estVocalDur
-                                    }()
-                                    if nextStart - vocalEnd >= 3.2 {
-                                        SpicyInterludeDotsView(
+                                    let vocalEnd = Self.estimatedVocalEnd(for: line, nextStart: nextStart)
+                                    let pureInstrumentalGap = nextStart - vocalEnd
+                                    if pureInstrumentalGap >= 5.0 {
+                                        BeautifulInterludeSlot(
                                             snapshot: snap,
                                             offsetMs: totalOffsetMs,
-                                            gapStart: vocalEnd,
-                                            gapEnd: nextStart
+                                            gapStart: vocalEnd + 0.35,
+                                            gapEnd: nextStart,
+                                            isActiveSlot: coordinator.activeLineIndex == idx
                                         )
-                                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
                                     }
                                 }
                             }
                         }
-                        .animation(.spring(duration: 0.55, bounce: 0.12), value: coordinator.activeLineIndex)
                         .padding(.horizontal, 22)
                         .padding(.top, 36)
-                        .padding(.bottom, 120)
+                        .padding(.bottom, 160)
                     }
                     .mask(
                         LinearGradient(
@@ -523,7 +514,8 @@ struct FullScreenLyricsView: View {
                     }
                     .onChange(of: coordinator.activeLineIndex) { _, newIdx in
                         if let newIdx {
-                            withAnimation(.spring(duration: 0.78, bounce: 0.06)) {
+                            // Critically damped spring (bounce: 0) eliminates any weird vertical jitter/rebound
+                            withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
                                 proxy.scrollTo(newIdx, anchor: UnitPoint(x: 0.5, y: 0.30))
                             }
                         }
@@ -543,6 +535,15 @@ struct FullScreenLyricsView: View {
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private static func estimatedVocalEnd(for line: LyricLine, nextStart: TimeInterval) -> TimeInterval {
+        if let lastWordEnd = line.words.last?.endTime {
+            return min(nextStart, lastWordEnd)
+        }
+        // Conservative vocal duration estimate so normal singing pauses NEVER trigger false interlude dots
+        let estDur = min(5.5, max(2.6, Double(line.text.count) * 0.11))
+        return min(nextStart, line.startTime + estDur)
     }
 
     // MARK: - Native iOS 26 Liquid Glass Bottom Dock
@@ -767,12 +768,12 @@ private struct BeautifulLyricRow: View {
     private var targetOpacity: Double {
         if isActive { return 1.0 }
         if signedDistance < 0 {
-            return absDistance == 1 ? 0.25 : 0.14
+            return absDistance == 1 ? 0.28 : 0.15
         }
         switch absDistance {
-        case 1: return 0.48
-        case 2: return 0.33
-        case 3: return 0.21
+        case 1: return 0.50
+        case 2: return 0.34
+        case 3: return 0.22
         default: return 0.13
         }
     }
@@ -780,34 +781,28 @@ private struct BeautifulLyricRow: View {
     private var targetBlur: CGFloat {
         if isActive { return 0 }
         if signedDistance < 0 {
-            return absDistance == 1 ? 2.4 : 4.2
+            return absDistance == 1 ? 2.2 : 4.0
         }
         switch absDistance {
-        case 1: return 1.4
-        case 2: return 2.8
-        case 3: return 4.2
-        default: return 5.4
+        case 1: return 1.2
+        case 2: return 2.5
+        case 3: return 3.8
+        default: return 5.0
         }
     }
 
     private var targetScale: CGFloat {
         if isActive { return 1.0 }
         switch absDistance {
-        case 1: return 0.945
-        case 2: return 0.92
-        default: return 0.895
+        case 1: return 0.955
+        case 2: return 0.935
+        default: return 0.915
         }
-    }
-
-    private var waveOffsetY: CGFloat {
-        if isActive { return -2 }
-        if signedDistance < 0 { return -7 }
-        return CGFloat(min(signedDistance, 4)) * 4.2
     }
 
     private var cascadeDelay: Double {
         if isActive { return 0 }
-        return min(Double(absDistance) * 0.042, 0.22)
+        return min(Double(absDistance) * 0.032, 0.16)
     }
 
     var body: some View {
@@ -817,7 +812,6 @@ private struct BeautifulLyricRow: View {
 
         VStack(alignment: rowAlignment, spacing: 6) {
             if isActive, !line.words.isEmpty, let snapshot {
-                // Real vocal/word-by-word timestamps available: follow singer syllable-by-syllable
                 TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
                     AppleMusicSweepText(
@@ -828,7 +822,6 @@ private struct BeautifulLyricRow: View {
                     )
                 }
             } else {
-                // Line-timed lyrics: illuminate cleanly in crisp white on beat (never fake-sweep off-tempo)
                 Text(line.text)
                     .font(.system(size: fontSize, weight: .bold))
                     .tracking(-0.35)
@@ -848,9 +841,8 @@ private struct BeautifulLyricRow: View {
         }
         .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
         .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
-        .offset(y: waveOffsetY)
         .blur(radius: targetBlur)
-        .animation(.spring(duration: 0.72, bounce: 0.06).delay(cascadeDelay), value: activeIndex)
+        .animation(.spring(duration: 0.58, bounce: 0.0).delay(cascadeDelay), value: activeIndex)
     }
 }
 
@@ -910,51 +902,52 @@ private struct AppleMusicSweepText: View {
     }
 }
 
-// MARK: - Spicy Lyrics / Apple Music 3-Dot Musical Interlude Countdown
-private struct SpicyInterludeDotsView: View {
+// MARK: - Beautiful-Lyrics / Apple Music Smooth 3-Dot Instrumental Interlude
+private struct BeautifulInterludeSlot: View {
     let snapshot: PlaybackSnapshot
     let offsetMs: Double
     let gapStart: TimeInterval
     let gapEnd: TimeInterval
+    let isActiveSlot: Bool
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
             let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
-            let totalGap = max(0.5, gapEnd - gapStart)
-            let rawProgress = (pos - gapStart) / totalGap
-            let isVisible = pos >= gapStart - 0.05 && pos < gapEnd
+            let totalGap = max(1.0, gapEnd - gapStart)
+            let p = (pos - gapStart) / totalGap
 
-            if isVisible {
-                let p = min(1.0, max(0.0, rawProgress))
-                // Final beat pop-out right before next lyric enters
-                let exitScale: CGFloat = p > 0.94 ? max(0.01, CGFloat(1.0 - (p - 0.94) / 0.06)) : 1.0
-                let exitOpacity: Double = p > 0.94 ? max(0.0, 1.0 - (p - 0.94) / 0.06) : 1.0
+            // Smoothly fade/expand in over first 0.55s and smoothly collapse out over last 0.45s
+            let fadeIn = min(1.0, max(0.0, (pos - gapStart) / 0.55))
+            let fadeOut = min(1.0, max(0.0, (gapEnd - pos) / 0.45))
+            let envelope = isActiveSlot ? min(fadeIn, fadeOut) : 0.0
+            let smoothEnv = envelope * envelope * (3.0 - 2.0 * envelope) // cubic smoothstep
+            let clampedP = min(1.0, max(0.0, p))
 
-                HStack(spacing: 11) {
-                    ForEach(0..<3, id: \.self) { dotIdx in
-                        let segStart = Double(dotIdx) / 3.0
-                        let segEnd = Double(dotIdx + 1) / 3.0
-                        let local = min(1.0, max(0.0, (p - segStart) / (segEnd - segStart)))
-                        let isLit = p >= segStart
-                        // Smooth breath swell as each dot lights up in sequence
-                        let dotScale: CGFloat = isLit
-                            ? (0.92 + 0.36 * CGFloat(sin(local * .pi * 0.5)) + 0.08 * CGFloat(sin(local * .pi)))
-                            : 0.78
-                        let dotOpacity: Double = isLit ? (0.34 + 0.66 * local) : 0.30
-                        let glowRadius: CGFloat = isLit ? CGFloat(9.0 * local) : 0
+            HStack(spacing: 11) {
+                ForEach(0..<3, id: \.self) { dotIdx in
+                    let segStart = Double(dotIdx) / 3.0
+                    let segEnd = Double(dotIdx + 1) / 3.0
+                    let local = min(1.0, max(0.0, (clampedP - segStart) / (segEnd - segStart)))
+                    let litCurve = local * local * (3.0 - 2.0 * local)
+                    // Gentle Apple Music / beautiful-lyrics floating breath
+                    let dotScale: CGFloat = 0.78 + 0.34 * CGFloat(litCurve)
+                    let dotFloatY: CGFloat = -2.2 * CGFloat(sin(local * .pi))
+                    let dotOpacity: Double = 0.28 + 0.72 * litCurve
+                    let glow: CGFloat = CGFloat(8.0 * litCurve)
 
-                        Circle()
-                            .fill(Color.white.opacity(dotOpacity))
-                            .frame(width: 12, height: 12)
-                            .scaleEffect(dotScale)
-                            .shadow(color: .white.opacity(isLit ? 0.72 * local : 0), radius: glowRadius)
-                    }
+                    Circle()
+                        .fill(Color.white.opacity(dotOpacity))
+                        .frame(width: 11, height: 11)
+                        .scaleEffect(dotScale)
+                        .offset(y: dotFloatY)
+                        .shadow(color: .white.opacity(0.65 * litCurve), radius: glow)
                 }
-                .padding(.vertical, 6)
-                .scaleEffect(exitScale, anchor: .leading)
-                .opacity(exitOpacity)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 26 * CGFloat(smoothEnv))
+            .scaleEffect(0.75 + 0.25 * CGFloat(smoothEnv), anchor: .leading)
+            .opacity(smoothEnv)
+            .clipped()
         }
     }
 }
