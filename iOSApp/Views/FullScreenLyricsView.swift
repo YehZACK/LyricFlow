@@ -8,6 +8,12 @@ import UIKit
 /// - Native iOS 26 Liquid Glass controls (.glassEffect)
 struct FullScreenLyricsView: View {
     @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var playerBase: Color {
+        colorScheme == .dark ? coordinator.artworkPalette.base : LFDesign.canvas
+    }
+
     @Environment(\.dismiss) private var dismiss
 
     @State private var baseFontSize: CGFloat = 31
@@ -23,7 +29,7 @@ struct FullScreenLyricsView: View {
     var body: some View {
         ZStack {
             // 1. Base color fills 100% of physical screen (eliminates any bottom/side black safe-area bar)
-            coordinator.artworkPalette.base
+            playerBase
                 .ignoresSafeArea()
 
             // 2. Full-bleed dynamic album backdrop expanding across all safeAreaInsets
@@ -73,7 +79,7 @@ struct FullScreenLyricsView: View {
                                     .padding(.bottom, 12)
                                     .background(
                                         LinearGradient(
-                                            colors: [.clear, coordinator.artworkPalette.base.opacity(0.68), coordinator.artworkPalette.base.opacity(0.92)],
+                                            colors: [.clear, playerBase.opacity(0.68), playerBase.opacity(0.92)],
                                             startPoint: .top,
                                             endPoint: .bottom
                                         )
@@ -154,7 +160,7 @@ struct FullScreenLyricsView: View {
             ZStack {
                 VStack {
                     Capsule()
-                        .fill(.white.opacity(0.36))
+                        .fill(Color.primary.opacity(0.36))
                         .frame(width: 48, height: 5)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -202,12 +208,12 @@ struct FullScreenLyricsView: View {
                         AppleMusicMarqueeText(
                             text: coordinator.snapshot?.title ?? "等待播放音樂",
                             font: .system(size: 16, weight: .semibold),
-                            color: .white
+                            color: Color.primary
                         )
                         AppleMusicMarqueeText(
                             text: coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue,
                             font: .system(size: 15, weight: .regular),
-                            color: .white.opacity(0.68)
+                            color: Color.primary.opacity(0.68)
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -220,7 +226,7 @@ struct FullScreenLyricsView: View {
                         } label: {
                             Image(systemName: "rectangle.landscape.rotate")
                                 .font(.system(size: 18, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.90))
+                                .foregroundStyle(Color.primary.opacity(0.90))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -271,7 +277,7 @@ struct FullScreenLyricsView: View {
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 19, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.88))
+                                .foregroundStyle(Color.primary.opacity(0.88))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -325,7 +331,7 @@ struct FullScreenLyricsView: View {
             VStack(spacing: 0) {
                 // Swipe-down grabber bar
                 Capsule()
-                    .fill(.white.opacity(0.42))
+                    .fill(Color.primary.opacity(0.42))
                     .frame(width: 44, height: 5)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
@@ -359,14 +365,14 @@ struct FullScreenLyricsView: View {
                             AppleMusicMarqueeText(
                                 text: coordinator.snapshot?.title ?? "等待播放音樂",
                                 font: .system(size: 22, weight: .bold),
-                                color: .white
+                                color: Color.primary
                             )
                             .frame(height: 28)
 
                             AppleMusicMarqueeText(
                                 text: coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue,
                                 font: .system(size: 18, weight: .regular),
-                                color: .white.opacity(0.72)
+                                color: Color.primary.opacity(0.72)
                             )
                             .frame(height: 24)
                         }
@@ -387,9 +393,9 @@ struct FullScreenLyricsView: View {
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.92))
+                                .foregroundStyle(Color.primary.opacity(0.92))
                                 .frame(width: 38, height: 38)
-                                .background(Color.white.opacity(0.14), in: Circle())
+                                .background(Color.primary.opacity(0.14), in: Circle())
                                 .contentShape(Circle())
                         }
                     }
@@ -437,7 +443,7 @@ struct FullScreenLyricsView: View {
                                     .contentShape(Rectangle())
                             }
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.primary)
                         .buttonStyle(.plain)
                         .padding(.vertical, 4)
                     }
@@ -454,7 +460,7 @@ struct FullScreenLyricsView: View {
                         } label: {
                             Image(systemName: "quote.bubble")
                                 .font(.system(size: 19, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.88))
+                                .foregroundStyle(Color.primary.opacity(0.88))
                                 .frame(width: 48, height: 48)
                                 .contentShape(Circle())
                         }
@@ -481,7 +487,7 @@ struct FullScreenLyricsView: View {
                         } label: {
                             Image(systemName: "list.bullet")
                                 .font(.system(size: 19, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.88))
+                                .foregroundStyle(Color.primary.opacity(0.88))
                                 .frame(width: 48, height: 48)
                                 .contentShape(Circle())
                         }
@@ -491,6 +497,17 @@ struct FullScreenLyricsView: View {
                 }
                 .padding(.horizontal, 26)
                 .padding(.bottom, 18)
+                .background {
+                    // Provide contrast even when the cover extends under the title on small screens.
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: playerBase.opacity(0.84), location: 0.23),
+                        .init(color: playerBase.opacity(0.42), location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                        .padding(.top, -92)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                }
             }
         }
     }
@@ -540,12 +557,12 @@ struct FullScreenLyricsView: View {
                         AppleMusicMarqueeText(
                             text: coordinator.snapshot?.title ?? "等待播放音樂",
                             font: .system(size: 18, weight: .semibold),
-                            color: .white
+                            color: Color.primary
                         )
                         AppleMusicMarqueeText(
                             text: coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue,
                             font: .system(size: 15, weight: .regular),
-                            color: .white.opacity(0.68)
+                            color: Color.primary.opacity(0.68)
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -556,7 +573,7 @@ struct FullScreenLyricsView: View {
                     } label: {
                         Image(systemName: "rectangle.portrait.rotate")
                             .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.90))
+                            .foregroundStyle(Color.primary.opacity(0.90))
                             .frame(width: 42, height: 42)
                             .contentShape(Circle())
                     }
@@ -600,7 +617,7 @@ struct FullScreenLyricsView: View {
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.90))
+                            .foregroundStyle(Color.primary.opacity(0.90))
                             .frame(width: 42, height: 42)
                             .contentShape(Circle())
                     }
@@ -644,7 +661,7 @@ struct FullScreenLyricsView: View {
                                 } label: {
                                     Image(systemName: "captions.bubble")
                                         .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(coord.showTranslation ? .white : .white.opacity(0.50))
+                                        .foregroundStyle(coord.showTranslation ? Color.primary : Color.primary.opacity(0.50))
                                         .frame(width: 44, height: 44)
                                         .contentShape(Circle())
                                 }
@@ -686,7 +703,7 @@ struct FullScreenLyricsView: View {
                                                 .contentShape(Rectangle())
                                         }
                                     }
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.primary)
                                     .buttonStyle(.plain)
                                     .padding(.horizontal, 10)
                                     .frame(height: 44)
@@ -702,7 +719,7 @@ struct FullScreenLyricsView: View {
                                 } label: {
                                     Image(systemName: "list.bullet")
                                         .font(.system(size: 17, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.92))
+                                        .foregroundStyle(Color.primary.opacity(0.92))
                                         .frame(width: 44, height: 44)
                                         .contentShape(Circle())
                                 }
@@ -714,7 +731,7 @@ struct FullScreenLyricsView: View {
                         .padding(.bottom, 8)
                         .background(
                             LinearGradient(
-                                colors: [.clear, coordinator.artworkPalette.base.opacity(0.70), coordinator.artworkPalette.base.opacity(0.92)],
+                                colors: [.clear, playerBase.opacity(0.70), playerBase.opacity(0.92)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -750,6 +767,13 @@ struct FullScreenLyricsView: View {
             size: size,
             isPlaying: coordinator.snapshot?.isPlaying ?? false
         )
+        // Keep the moving album colors, with a light veil behind dark lyrics.
+        .overlay {
+            if colorScheme == .light {
+                LinearGradient(colors: [.white.opacity(0.78), .white.opacity(0.66), .white.opacity(0.88)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
     }
 
     // MARK: - Immersive Scrolling Lyrics Canvas
@@ -917,10 +941,10 @@ struct FullScreenLyricsView: View {
                     Spacer()
                     Image(systemName: coordinator.isMarkedInstrumental ? "waveform" : "text.alignleft")
                         .font(.system(size: 32, weight: .light))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Color.primary.opacity(0.45))
                     Text(coordinator.isMarkedInstrumental ? "純音樂欣賞中" : "尚無可顯示的同步歌詞")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(Color.primary.opacity(0.65))
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
@@ -944,12 +968,12 @@ struct FullScreenLyricsView: View {
                     if let composers {
                         Text("創作者：\(composers)")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.50))
+                            .foregroundStyle(Color.primary.opacity(0.50))
                             .lineSpacing(4)
                     } else if let artist = coordinator.snapshot?.artist, !artist.isEmpty {
                         Text("演出者：\(artist)")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.50))
+                            .foregroundStyle(Color.primary.opacity(0.50))
                             .lineSpacing(4)
                     }
 
@@ -957,7 +981,7 @@ struct FullScreenLyricsView: View {
                         let metaLine = year != nil ? "專輯：\(album)（\(year!)）" : "專輯：\(album)"
                         Text(metaLine)
                             .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.38))
+                            .foregroundStyle(Color.primary.opacity(0.38))
                             .lineLimit(2)
                     }
                 }
@@ -967,7 +991,7 @@ struct FullScreenLyricsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("接下來播放")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.48))
+                            .foregroundStyle(Color.primary.opacity(0.48))
 
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -985,17 +1009,17 @@ struct FullScreenLyricsView: View {
                                         image.resizable().aspectRatio(contentMode: .fill)
                                     } placeholder: {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(.white.opacity(0.14))
+                                            .fill(Color.primary.opacity(0.14))
                                     }
                                     .frame(width: 40, height: 40)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 } else {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(.white.opacity(0.14))
+                                            .fill(Color.primary.opacity(0.14))
                                         Image(systemName: "music.note")
                                             .font(.system(size: 15))
-                                            .foregroundStyle(.white.opacity(0.75))
+                                            .foregroundStyle(Color.primary.opacity(0.75))
                                     }
                                     .frame(width: 40, height: 40)
                                 }
@@ -1003,18 +1027,18 @@ struct FullScreenLyricsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(upNext?.title ?? "切換至下一首歌曲")
                                         .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.92))
+                                        .foregroundStyle(Color.primary.opacity(0.92))
                                         .lineLimit(1)
                                     Text((upNext?.artist.isEmpty == false) ? (upNext?.artist ?? "") : "由 Apple Music 待播清單接續")
                                         .font(.system(size: 12, weight: .regular))
-                                        .foregroundStyle(.white.opacity(0.62))
+                                        .foregroundStyle(Color.primary.opacity(0.62))
                                         .lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
                                 Image(systemName: "forward.fill")
                                     .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.60))
+                                    .foregroundStyle(Color.primary.opacity(0.60))
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
@@ -1071,12 +1095,12 @@ struct FullScreenLyricsView: View {
                             Text("隨機播放")
                                 .font(.system(size: 12, weight: .semibold))
                         }
-                        .foregroundStyle(coordinator.isShuffleEnabled ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                        .foregroundStyle(coordinator.isShuffleEnabled ? LFDesign.inverseLabel : Color.primary.opacity(0.90))
                         .frame(maxWidth: .infinity)
                         .frame(height: 42)
                         .background(
                             coordinator.isShuffleEnabled
-                                ? AnyShapeStyle(Color.white.opacity(0.88))
+                                ? AnyShapeStyle(Color.primary.opacity(0.88))
                                 : AnyShapeStyle(Color.clear),
                             in: Capsule()
                         )
@@ -1098,12 +1122,12 @@ struct FullScreenLyricsView: View {
                             Text(coordinator.repeatMode == .one ? "單曲重複" : (coordinator.repeatMode == .all ? "列表重複" : "重複播放"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
-                        .foregroundStyle(coordinator.repeatMode != .off ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                        .foregroundStyle(coordinator.repeatMode != .off ? LFDesign.inverseLabel : Color.primary.opacity(0.90))
                         .frame(maxWidth: .infinity)
                         .frame(height: 42)
                         .background(
                             coordinator.repeatMode != .off
-                                ? AnyShapeStyle(Color.white.opacity(0.88))
+                                ? AnyShapeStyle(Color.primary.opacity(0.88))
                                 : AnyShapeStyle(Color.clear),
                             in: Capsule()
                         )
@@ -1130,10 +1154,10 @@ struct FullScreenLyricsView: View {
                 } label: {
                     Image(systemName: showLyricsMode ? "quote.bubble.fill" : "quote.bubble")
                         .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(showLyricsMode ? Color.black.opacity(0.86) : .white.opacity(0.90))
+                        .foregroundStyle(showLyricsMode ? LFDesign.inverseLabel : Color.primary.opacity(0.90))
                         .frame(width: 48, height: 48)
                         .background(
-                            showLyricsMode ? AnyShapeStyle(Color.white.opacity(0.90)) : AnyShapeStyle(Color.clear),
+                            showLyricsMode ? AnyShapeStyle(Color.primary.opacity(0.90)) : AnyShapeStyle(Color.clear),
                             in: Circle()
                         )
                         .contentShape(Circle())
@@ -1176,7 +1200,7 @@ struct FullScreenLyricsView: View {
                                 .contentShape(Rectangle())
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.primary)
                     .buttonStyle(.plain)
                     .padding(.horizontal, 12)
                     .frame(height: 48)
@@ -1193,7 +1217,7 @@ struct FullScreenLyricsView: View {
                 } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .foregroundStyle(Color.primary.opacity(0.92))
                         .frame(width: 48, height: 48)
                         .contentShape(Circle())
                 }
@@ -1223,10 +1247,10 @@ struct FullScreenLyricsView: View {
     private var placeholderArtwork: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.white.opacity(0.14))
+                .fill(Color.primary.opacity(0.14))
             Image(systemName: "music.note")
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(Color.primary.opacity(0.8))
         }
     }
 }
@@ -1335,19 +1359,19 @@ private struct BeautifulLyricRow: View {
                 Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(line.text) : line.text)
                     .font(.system(size: fontSize, weight: .heavy))
                     .tracking(-0.55)
-                    .foregroundStyle(.white.opacity(targetOpacity))
+                    .foregroundStyle(Color.primary.opacity(targetOpacity))
                     .multilineTextAlignment(textAlignment)
                     .lineSpacing(2.5)
-                    .shadow(color: .black.opacity(isActive ? 0.34 : 0.16), radius: isActive ? 8 : 3, y: 2)
+                    .shadow(color: LFDesign.inverseLabel.opacity(isActive ? 0.34 : 0.16), radius: isActive ? 8 : 3, y: 2)
             }
 
             if showTranslation, let trans = line.translatedText, !trans.isEmpty {
                 Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(trans) : trans)
                     .font(.system(size: max(15, fontSize * 0.54), weight: .semibold))
-                    .foregroundStyle(.white.opacity(isActive ? 0.90 : targetOpacity * 0.85))
+                    .foregroundStyle(Color.primary.opacity(isActive ? 0.90 : targetOpacity * 0.85))
                     .multilineTextAlignment(textAlignment)
                     .lineSpacing(2.0)
-                    .shadow(color: .black.opacity(isActive ? 0.28 : 0.12), radius: 4, y: 1)
+                    .shadow(color: LFDesign.inverseLabel.opacity(isActive ? 0.28 : 0.12), radius: 4, y: 1)
             }
         }
         .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
@@ -1409,13 +1433,13 @@ private struct AppleMusicSweepText: View {
             let alpha = min(1.0, max(0.0, (head - idx) / feather))
             let opacity = 0.36 + 0.64 * alpha
             return acc + Text(String(pair.element))
-                .foregroundColor(.white.opacity(opacity))
+                .foregroundColor(Color.primary.opacity(opacity))
         }
         .font(.system(size: fontSize, weight: .bold))
         .tracking(-0.35)
         .multilineTextAlignment(textAlignment)
         .lineSpacing(3.5)
-        .shadow(color: .white.opacity(0.24), radius: 10)
+        .shadow(color: Color.white.opacity(0.24), radius: 10)
     }
 }
 
@@ -1494,11 +1518,11 @@ private struct BeautifulInterludeSlot: View {
                         let glowRadius = CGFloat(8.0 * litCurve * (1.0 - exitShrink))
 
                         Circle()
-                            .fill(Color.white.opacity(finalOpacity))
+                            .fill(Color.primary.opacity(finalOpacity))
                             .frame(width: 11.5, height: 11.5)
                             .scaleEffect(finalScale)
                             .offset(y: finalOffsetY)
-                            .shadow(color: .white.opacity(0.60 * litCurve * (1.0 - exitShrink)), radius: glowRadius)
+                            .shadow(color: Color.white.opacity(0.60 * litCurve * (1.0 - exitShrink)), radius: glowRadius)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1530,11 +1554,11 @@ private struct PlaybackProgressBar: View {
                     let width = max(1, geo.size.width)
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(Color.white.opacity(0.24))
+                            .fill(Color.primary.opacity(0.24))
                             .frame(height: isDragging ? 7 : 5)
 
                         Capsule()
-                            .fill(Color.white.opacity(0.92))
+                            .fill(Color.primary.opacity(0.92))
                             .frame(width: width * CGFloat(min(1, max(0, shownFraction))), height: isDragging ? 7 : 5)
                     }
                     .frame(maxHeight: .infinity, alignment: .center)
@@ -1558,11 +1582,11 @@ private struct PlaybackProgressBar: View {
                 HStack {
                     Text(Self.formatTime(shownElapsed))
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(Color.primary.opacity(0.75))
                     Spacer()
                     Text("-\(Self.formatTime(shownRemaining))")
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(Color.primary.opacity(0.75))
                 }
             }
         }
@@ -1817,16 +1841,22 @@ private struct AppleMusicMarqueeText: View {
 // MARK: - Apple Music Style "繼續播放" Queue Sheet (Matches Screenshot 2)
 private struct AppleMusicQueueSheet: View {
     @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var playerBase: Color {
+        colorScheme == .dark ? coordinator.artworkPalette.base : LFDesign.canvas
+    }
+
     @Environment(\.dismiss) private var dismiss
     let openMusicApp: () -> Void
     let toggleLandscape: () -> Void
 
     var body: some View {
         ZStack {
-            coordinator.artworkPalette.base
+            playerBase
                 .ignoresSafeArea()
             LinearGradient(
-                colors: [coordinator.artworkPalette.primary.opacity(0.35), coordinator.artworkPalette.base],
+                colors: [coordinator.artworkPalette.primary.opacity(colorScheme == .dark ? 0.35 : 0.18), playerBase],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -1843,18 +1873,18 @@ private struct AppleMusicQueueSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(.white.opacity(0.14))
+                            .fill(Color.primary.opacity(0.14))
                             .frame(width: 52, height: 52)
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(coordinator.snapshot?.title ?? "等待播放音樂")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(1)
                         Text(coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue)
                             .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.68))
+                            .foregroundStyle(Color.primary.opacity(0.68))
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1864,7 +1894,7 @@ private struct AppleMusicQueueSheet: View {
                     } label: {
                         Image(systemName: "rectangle.landscape.rotate")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.88))
+                            .foregroundStyle(Color.primary.opacity(0.88))
                             .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
@@ -1881,10 +1911,10 @@ private struct AppleMusicQueueSheet: View {
                         } label: {
                             Image(systemName: "shuffle")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(coordinator.isShuffleEnabled ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                                .foregroundStyle(coordinator.isShuffleEnabled ? LFDesign.inverseLabel : Color.primary.opacity(0.90))
                                 .frame(maxWidth: .infinity, minHeight: 38)
                                 .background(
-                                    coordinator.isShuffleEnabled ? AnyShapeStyle(Color.white.opacity(0.88)) : AnyShapeStyle(Color.white.opacity(0.12)),
+                                    coordinator.isShuffleEnabled ? AnyShapeStyle(Color.primary.opacity(0.88)) : AnyShapeStyle(Color.primary.opacity(0.12)),
                                     in: Capsule()
                                 )
                         }
@@ -1896,10 +1926,10 @@ private struct AppleMusicQueueSheet: View {
                         } label: {
                             Image(systemName: coordinator.repeatMode == .one ? "repeat.1" : "repeat")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(coordinator.repeatMode != .off ? Color.black.opacity(0.88) : .white.opacity(0.86))
+                                .foregroundStyle(coordinator.repeatMode != .off ? LFDesign.inverseLabel : Color.primary.opacity(0.90))
                                 .frame(maxWidth: .infinity, minHeight: 38)
                                 .background(
-                                    coordinator.repeatMode != .off ? AnyShapeStyle(Color.white.opacity(0.88)) : AnyShapeStyle(Color.white.opacity(0.12)),
+                                    coordinator.repeatMode != .off ? AnyShapeStyle(Color.primary.opacity(0.88)) : AnyShapeStyle(Color.primary.opacity(0.12)),
                                     in: Capsule()
                                 )
                         }
@@ -1910,11 +1940,11 @@ private struct AppleMusicQueueSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("繼續播放")
                         .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.primary)
                     if let album = coordinator.trackCredits?.album, !album.isEmpty {
                         Text("來自：\(album)")
                             .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.58))
+                            .foregroundStyle(Color.primary.opacity(0.58))
                             .lineLimit(1)
                     }
                 }
@@ -1927,7 +1957,7 @@ private struct AppleMusicQueueSheet: View {
                              ? "隨機播放模式下，Apple 系統限制第三方 App 讀取即時待播清單。"
                              : "目前無法取得後續曲目，點擊下方可開啟 \(app.rawValue) 查看完整序列。")
                             .font(.system(size: 14))
-                            .foregroundStyle(.white.opacity(0.68))
+                            .foregroundStyle(Color.primary.opacity(0.68))
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 12)
 
@@ -1941,7 +1971,7 @@ private struct AppleMusicQueueSheet: View {
                                 ServiceBrandIcon(source: app, size: 20)
                             }
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Color.primary)
                                 .padding(.horizontal, 20)
                                 .padding(.vertical, 12)
                                 .lfLiquidGlass(in: Capsule())
@@ -1966,25 +1996,25 @@ private struct AppleMusicQueueSheet: View {
                                             image.resizable().aspectRatio(contentMode: .fill)
                                         } placeholder: {
                                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                .fill(.white.opacity(0.14))
+                                                .fill(Color.primary.opacity(0.14))
                                         }
                                         .frame(width: 44, height: 44)
                                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     } else {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(.white.opacity(0.14))
+                                            .fill(Color.primary.opacity(0.14))
                                             .frame(width: 44, height: 44)
                                     }
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.title)
                                             .font(.system(size: 15, weight: .medium))
-                                            .foregroundStyle(.white.opacity(0.94))
+                                            .foregroundStyle(Color.primary.opacity(0.94))
                                             .lineLimit(1)
                                         if !item.artist.isEmpty {
                                             Text(item.artist)
                                                 .font(.system(size: 13, weight: .regular))
-                                                .foregroundStyle(.white.opacity(0.60))
+                                                .foregroundStyle(Color.primary.opacity(0.60))
                                                 .lineLimit(1)
                                         }
                                     }
@@ -1992,7 +2022,7 @@ private struct AppleMusicQueueSheet: View {
 
                                     Image(systemName: "line.3.horizontal")
                                         .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.35))
+                                        .foregroundStyle(Color.primary.opacity(0.35))
                                 }
                                 .contentShape(Rectangle())
                                 .onTapGesture {

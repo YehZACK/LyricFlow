@@ -28,11 +28,22 @@ enum LFDesign {
             : UIColor.black.withAlphaComponent(0.04)
     })
 
-    /// Single restrained warm accent (<= 5% viewport usage per Hallmark)
-    static let accent = Color(red: 0.86, green: 0.43, blue: 0.23)
+    static let accent = adaptive(light: 0xAA481C, dark: 0xFF9867)
+    static let connected = adaptive(light: 0x12713F, dark: 0x53DC88)
+    static let destructive = adaptive(light: 0xC3222F, dark: 0xFF7B80)
+    static let inverseLabel = adaptive(light: 0xFFFFFF, dark: 0x101012)
+
+    private static func adaptive(light: Int, dark: Int) -> Color {
+        Color(UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
+    }
 
     /// Active tint for the floating bottom Liquid Glass navigation pill
-    static let tabActiveTint = Color(red: 0.04, green: 0.52, blue: 1.0)
+    static let tabActiveTint = adaptive(light: 0x075CC5, dark: 0x69B8FF)
 
     /// Neutral slate ink used for layered semi-transparent micro-glass shadows
     static let shadowPrimary = Color(red: 0.133, green: 0.149, blue: 0.188)
@@ -169,6 +180,7 @@ struct MainDashboardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @Namespace private var bottomTabNamespace
     @State private var activeBottomTab: DashboardBottomTab = .teleprompter
 
@@ -213,18 +225,21 @@ struct MainDashboardView: View {
             .fullScreenCover(isPresented: $showFullScreen) {
                 FullScreenLyricsView()
                     .environment(coordinator)
+                    .preferredColorScheme(appearance.colorScheme)
             }
             .sheet(isPresented: $showSearchSheet) {
                 ManualLyricSearchSheet()
                     .environment(coordinator)
+                    .preferredColorScheme(appearance.colorScheme)
             }
             .sheet(isPresented: $showSettings) {
-                SettingsAndPaywallView()
+                SettingsAndPaywallView(appearance: $appearance)
                     .environment(coordinator)
             }
             .sheet(isPresented: $showShareCard) {
                 LyricCardShareView()
                     .environment(coordinator)
+                    .preferredColorScheme(appearance.colorScheme)
             }
             .onChange(of: showShareCard) { _, isPresented in
                 if !isPresented {
@@ -250,6 +265,7 @@ struct MainDashboardView: View {
                 }
             }
         }
+        .preferredColorScheme(appearance.colorScheme)
     }
 
     private static func formatTime(_ seconds: TimeInterval) -> String {

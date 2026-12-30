@@ -5,14 +5,20 @@ struct SettingsAndPaywallView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
 
+    @Binding var appearance: AppAppearance
+
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4"
     }()
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
+                    settingsSection(title: "外觀") {
+                        AppearancePicker(selection: $appearance)
+                    }
+
                     // 一般
                     settingsSection(title: "一般") {
                         NavigationLink {
@@ -23,7 +29,7 @@ struct SettingsAndPaywallView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
 
                         NavigationLink {
                             DynamicIslandSettingsView()
@@ -38,7 +44,7 @@ struct SettingsAndPaywallView: View {
                     settingsSection(title: "連結音樂") {
                         ForEach(Array(MusicSource.allCases.enumerated()), id: \.element) { idx, source in
                             if idx > 0 {
-                                Divider().overlay(Color.white.opacity(0.08))
+                                Divider()
                             }
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -48,15 +54,15 @@ struct SettingsAndPaywallView: View {
                                     ServiceBrandIcon(source: source)
                                     Text(source.rawValue)
                                         .font(.system(size: 16, weight: .regular))
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(.primary)
                                     Spacer()
                                     if coordinator.selectedSource == source {
                                         Image(systemName: "checkmark.circle.fill")
                                             .font(.system(size: 21))
-                                            .foregroundStyle(Color(red: 0.04, green: 0.52, blue: 1.0))
+                                            .foregroundStyle(LFDesign.tabActiveTint)
                                     } else {
                                         Circle()
-                                            .fill(Color.white.opacity(0.14))
+                                            .strokeBorder(Color.secondary.opacity(0.48), lineWidth: 1.5)
                                             .frame(width: 21, height: 21)
                                     }
                                 }
@@ -67,7 +73,7 @@ struct SettingsAndPaywallView: View {
                             .buttonStyle(.plain)
                         }
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
                         NavigationLink {
                             SpotifyConnectView()
                                 .environment(coordinator)
@@ -77,17 +83,17 @@ struct SettingsAndPaywallView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(coordinator.spotify.isConnected ? "已綁定 Spotify 帳號" : "綁定 / 登入 Spotify 帳號")
                                         .font(.system(size: 15, weight: .medium))
-                                        .foregroundStyle(coordinator.spotify.isConnected ? Color(red: 0.19, green: 0.82, blue: 0.35) : LFDesign.accent)
+                                        .foregroundStyle(coordinator.spotify.isConnected ? LFDesign.connected : LFDesign.accent)
                                     if !coordinator.spotify.isConnected {
                                         Text(coordinator.spotify.hasValidClientID ? "點擊進行授權登入" : "點擊填寫 Client ID 並綁定")
                                             .font(.system(size: 11))
-                                            .foregroundStyle(.white.opacity(0.48))
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.32))
+                                    .foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 12)
                             .padding(.horizontal, 16)
@@ -113,7 +119,7 @@ struct SettingsAndPaywallView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
 
                         NavigationLink {
                             SettingsInfoPage(
@@ -128,7 +134,7 @@ struct SettingsAndPaywallView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
 
                         NavigationLink {
                             SettingsInfoPage(
@@ -148,7 +154,7 @@ struct SettingsAndPaywallView: View {
                     // Version footer
                     Text("v\(appVersion)")
                         .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.top, 8)
                 }
@@ -156,11 +162,10 @@ struct SettingsAndPaywallView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 32)
             }
-            .background(Color.black.ignoresSafeArea())
+            .background(LFDesign.canvas.ignoresSafeArea())
             .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.black, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(LFDesign.canvas, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -168,24 +173,26 @@ struct SettingsAndPaywallView: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                             .frame(width: 36, height: 36)
                             .contentShape(Circle())
                             .lfLiquidGlass(in: Circle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("關閉設定")
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appearance.colorScheme)
     }
 
     private func settingsSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.50))
+                .foregroundStyle(.secondary)
                 .padding(.leading, 14)
+                .accessibilityAddTraits(.isHeader)
 
             VStack(spacing: 0) {
                 content()
@@ -199,11 +206,11 @@ struct SettingsAndPaywallView: View {
             iconBadge(systemName: icon, color: iconBg)
             Text(title)
                 .font(.system(size: 16, weight: .regular))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.32))
+                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 16)
@@ -234,42 +241,40 @@ private struct GeneralSettingsDetailView: View {
                         HStack {
                             Text("全域歌詞延遲")
                                 .font(.system(size: 16, weight: .regular))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                             Spacer()
                             Text("\(Int(coordinator.globalOffsetMs))ms")
                                 .font(.system(size: 15, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.75))
+                                .foregroundStyle(.secondary)
                                 .padding(.trailing, 8)
                             Stepper("", value: $coord.globalOffsetMs, in: -3000...3000, step: 50)
                                 .labelsHidden()
-                                .colorScheme(.dark)
                         }
                         .padding(.vertical, 12)
                         .padding(.horizontal, 18)
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
 
                         Toggle("為 CarPlay 單獨設定延遲", isOn: $coord.separateCarPlayOffset)
                             .font(.system(size: 16, weight: .regular))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                             .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                             .padding(.vertical, 12)
                             .padding(.horizontal, 18)
 
                         if coordinator.separateCarPlayOffset {
-                            Divider().overlay(Color.white.opacity(0.08))
+                            Divider()
                             HStack {
                                 Text("CarPlay 延遲")
                                     .font(.system(size: 15, weight: .regular))
-                                    .foregroundStyle(.white.opacity(0.88))
+                                    .foregroundStyle(.primary)
                                 Spacer()
                                 Text("\(Int(coordinator.carPlayOffsetMs))ms")
                                     .font(.system(size: 14, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.70))
+                                    .foregroundStyle(.secondary)
                                     .padding(.trailing, 8)
                                 Stepper("", value: $coord.carPlayOffsetMs, in: -3000...3000, step: 50)
                                     .labelsHidden()
-                                    .colorScheme(.dark)
                             }
                             .padding(.vertical, 12)
                             .padding(.horizontal, 18)
@@ -284,7 +289,7 @@ private struct GeneralSettingsDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("強制關閉逐字歌詞", isOn: $coord.disableWordByWord)
                         .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                         .padding(.vertical, 14)
                         .padding(.horizontal, 18)
@@ -297,7 +302,7 @@ private struct GeneralSettingsDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("預設開啟全螢幕歌詞", isOn: $coord.openFullScreenOnLaunch)
                         .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                         .padding(.vertical, 14)
                         .padding(.horizontal, 18)
@@ -310,7 +315,7 @@ private struct GeneralSettingsDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("顯示繁體中文", isOn: $coord.convertSimplifiedToTraditional)
                         .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                         .padding(.vertical, 14)
                         .padding(.horizontal, 18)
@@ -330,7 +335,7 @@ private struct GeneralSettingsDetailView: View {
                     } label: {
                         Text("清除歌詞快取")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Color(red: 0.18, green: 0.56, blue: 1.0))
+                            .foregroundStyle(LFDesign.tabActiveTint)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 14)
                             .padding(.horizontal, 18)
@@ -346,11 +351,10 @@ private struct GeneralSettingsDetailView: View {
             .padding(.top, 14)
             .padding(.bottom, 32)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(LFDesign.canvas.ignoresSafeArea())
         .navigationTitle("一般設定")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.black, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(LFDesign.canvas, for: .navigationBar)
         .alert("清除歌詞快取", isPresented: Binding(
             get: { cacheAlertMessage != nil },
             set: { if !$0 { cacheAlertMessage = nil } }
@@ -369,7 +373,7 @@ private struct GeneralSettingsDetailView: View {
     private func footerText(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 12, weight: .regular))
-            .foregroundStyle(.white.opacity(0.45))
+            .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .lineSpacing(2)
     }
@@ -386,28 +390,27 @@ private struct SettingsInfoPage: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(pair.0)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                         Text(pair.1)
                             .font(.system(size: 14))
-                            .foregroundStyle(.white.opacity(0.65))
+                            .foregroundStyle(.secondary)
                             .lineSpacing(3)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .background(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
+                            .fill(LFDesign.surface)
                     )
                 }
             }
             .padding(.horizontal, 18)
             .padding(.top, 16)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(LFDesign.canvas.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.black, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(LFDesign.canvas, for: .navigationBar)
     }
 }
 
@@ -439,10 +442,10 @@ private struct SpotifyConnectView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(coordinator.spotify.isConnected ? "已連結 Spotify" : "尚未連結 Spotify")
                                 .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                             Text("透過 OAuth 2.0 安全授權，不會儲存你的密碼")
                                 .font(.system(size: 12))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -454,26 +457,26 @@ private struct SpotifyConnectView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Spotify Client ID")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(.secondary)
 
                     TextField("貼上你的 Spotify Client ID", text: $clientIDInput)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(size: 15, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(12)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider()
 
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Redirect URI（需填入 Spotify 後台）")
                                 .font(.system(size: 12))
-                                .foregroundStyle(.white.opacity(0.50))
+                                .foregroundStyle(.secondary)
                             Text(coordinator.spotify.redirectURI)
                                 .font(.system(size: 13, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.90))
+                                .foregroundStyle(.primary)
                         }
                         Spacer()
                         Button {
@@ -483,7 +486,7 @@ private struct SpotifyConnectView: View {
                         } label: {
                             Text(copiedRedirect ? "已複製" : "複製")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .lfLiquidGlass(in: Capsule())
@@ -503,7 +506,7 @@ private struct SpotifyConnectView: View {
                     } label: {
                         Text("解除綁定 Spotify")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.36))
+                            .foregroundStyle(LFDesign.destructive)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                             .lfLiquidGlass(in: Capsule())
@@ -532,17 +535,17 @@ private struct SpotifyConnectView: View {
                     } label: {
                         HStack(spacing: 8) {
                             if isConnecting {
-                                ProgressView().tint(.white)
+                                ProgressView().tint(.black)
                             } else {
                                 Image(systemName: "arrow.up.right.square")
                             }
                             Text(isConnecting ? "授權中..." : "前往 Spotify 授權登入")
                                 .font(.system(size: 16, weight: .semibold))
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.black)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(Color(red: 0.11, green: 0.73, blue: 0.33), in: Capsule())
+                        .background(Color(red: 0.12, green: 0.84, blue: 0.38), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(isConnecting)
@@ -551,7 +554,7 @@ private struct SpotifyConnectView: View {
                 if let statusText {
                     Text(statusText)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
                 }
 
@@ -559,10 +562,10 @@ private struct SpotifyConnectView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("如何取得 Spotify Client ID？")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.secondary)
                     Text("1. 前往 developer.spotify.com/dashboard 建立 App\n2. 在 Redirect URIs 加入上方「lyricflow://spotify-callback」\n3. 複製 Client ID 貼到上方欄位，按「前往 Spotify 授權登入」即可綁定。")
                         .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.secondary)
                         .lineSpacing(4)
                 }
                 .padding(.horizontal, 8)
@@ -571,11 +574,10 @@ private struct SpotifyConnectView: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(LFDesign.canvas.ignoresSafeArea())
         .navigationTitle("綁定 Spotify")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.black, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(LFDesign.canvas, for: .navigationBar)
         .onAppear {
             clientIDInput = coordinator.spotify.clientID
         }
@@ -638,9 +640,10 @@ private struct DynamicIslandSettingsView: View {
                     tint: coordinator.islandUseArtworkColor ? accent : nil
                 )
                 .background(
-                    LinearGradient(colors: [accent.opacity(0.38), .clear], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    LinearGradient(colors: [accent.opacity(0.38), Color.black.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 26, style: .continuous)
                 )
+                .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
 
                 // Master Toggle
                 VStack(spacing: 0) {
@@ -650,29 +653,29 @@ private struct DynamicIslandSettingsView: View {
                     )) {
                         Text("啟用動態島＆鎖定畫面歌詞")
                             .font(.system(size: 16))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                     }
                     .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                     .padding(.vertical, 14)
                     .padding(.horizontal, 16)
 
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider()
 
                     Toggle(isOn: $coord.lockScreenShowTranslation) {
                         Text("顯示翻譯 (如有)")
                             .font(.system(size: 16))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                     }
                     .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                     .padding(.vertical, 14)
                     .padding(.horizontal, 16)
 
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider()
 
                     HStack {
                         Text("自動關閉")
                             .font(.system(size: 16))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                         Spacer()
                         Picker("", selection: $coord.liveActivityAutoCloseSeconds) {
                             Text("不自動關閉").tag(0)
@@ -681,7 +684,7 @@ private struct DynamicIslandSettingsView: View {
                             Text("5 分鐘後").tag(300)
                         }
                         .pickerStyle(.menu)
-                        .tint(.white.opacity(0.75))
+                        .tint(LFDesign.tabActiveTint)
                     }
                     .padding(.vertical, 9)
                     .padding(.horizontal, 16)
@@ -692,14 +695,14 @@ private struct DynamicIslandSettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("動態島設置")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.50))
+                        .foregroundStyle(.secondary)
                         .padding(.leading, 14)
 
                     VStack(spacing: 0) {
                         HStack {
                             Text("歌詞顯示長度")
                                 .font(.system(size: 16))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                             Spacer()
                             Picker("", selection: $coord.islandWidthMode) {
                                 Text("標準").tag("standard")
@@ -711,12 +714,12 @@ private struct DynamicIslandSettingsView: View {
                         .padding(.vertical, 12)
                         .padding(.horizontal, 16)
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
 
                         HStack {
                             Text("動態島字體")
                                 .font(.system(size: 16))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                             Spacer()
                             Picker("", selection: $coord.islandFontSize) {
                                 Text("小").tag("small")
@@ -729,23 +732,23 @@ private struct DynamicIslandSettingsView: View {
                         .padding(.vertical, 12)
                         .padding(.horizontal, 16)
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
 
                         Toggle(isOn: $coord.islandUseArtworkColor) {
                             Text("歌詞使用封面顏色")
                                 .font(.system(size: 16))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                         }
                         .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                         .padding(.vertical, 14)
                         .padding(.horizontal, 16)
 
-                        Divider().overlay(Color.white.opacity(0.08))
+                        Divider()
 
                         Toggle(isOn: $coord.islandShowTranslation) {
                             Text("展開動態島時顯示翻譯")
                                 .font(.system(size: 16))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                         }
                         .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
                         .padding(.vertical, 14)
@@ -756,18 +759,17 @@ private struct DynamicIslandSettingsView: View {
 
                 Text("標準模式在鏡頭左側顯示歌詞，最長模式會延伸至右側。長句會分段滑入。實際寬度、動畫和背景更新頻率由 iOS 決定。")
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
             }
             .padding(.horizontal, 18)
             .padding(.top, 12)
             .padding(.bottom, 32)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(LFDesign.canvas.ignoresSafeArea())
         .navigationTitle("動態島＆鎖定畫面")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.black, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(LFDesign.canvas, for: .navigationBar)
     }
 
     private var previewLockFont: CGFloat {

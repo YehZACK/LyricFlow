@@ -56,13 +56,13 @@ extension View {
     private func lfFallbackGlassCard<S: InsettableShape>(in shape: S) -> some View {
         self
             .background(
-                shape.fill(Color(red: 0.11, green: 0.11, blue: 0.12).opacity(0.86))
+                shape.fill(LFDesign.surface.opacity(0.90))
             )
             .background(.ultraThinMaterial, in: shape)
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
-                        colors: [.white.opacity(0.18), .white.opacity(0.05), .white.opacity(0.10)],
+                        colors: [Color.primary.opacity(0.12), LFDesign.hairline, Color.primary.opacity(0.08)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),

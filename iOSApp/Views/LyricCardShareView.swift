@@ -31,7 +31,7 @@ struct LyricCardShareView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.6)
+                            .strokeBorder(LFDesign.hairline, lineWidth: 0.6)
                     )
                     .padding(.horizontal)
 
@@ -39,7 +39,7 @@ struct LyricCardShareView: View {
                     ShareLink(item: Image(uiImage: image), preview: SharePreview("歌詞卡片", image: Image(uiImage: image))) {
                         Text("分享卡片")
                             .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(LFDesign.inverseLabel)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
                             .background(Color.primary, in: Capsule())
