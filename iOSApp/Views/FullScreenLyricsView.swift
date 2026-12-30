@@ -19,10 +19,10 @@ struct FullScreenLyricsView: View {
     }
 
     private var playerBase: Color {
-        if resolvedCoverStyle == .immersive, let edge = coverLayout.edge, appScheme == .dark {
+        if resolvedCoverStyle == .immersive, let edge = coverLayout.edge {
             return paperColor(edge, strength: 0.54)
         }
-        return appScheme == .dark ? coordinator.artworkPalette.base : LFDesign.canvas
+        return coordinator.artworkPalette.base
     }
 
     private var lyricsBase: Color { coordinator.artworkPalette.base }
@@ -52,7 +52,8 @@ struct FullScreenLyricsView: View {
             let isLandscape = safeGeo.size.width > safeGeo.size.height
             // Landscape always shows lyrics, even when rotating from the cover.
             let displaysLyrics = isLandscape || showLyricsMode
-            let scheme: ColorScheme = displaysLyrics ? .dark : appScheme
+            // Both lyrics and cover player stay fixed dark so light/dark system appearance never washes out the player.
+            let scheme: ColorScheme = .dark
 
             VStack(spacing: 0) {
                 if isLandscape {
@@ -543,9 +544,8 @@ struct FullScreenLyricsView: View {
                     .init(color: playerBase, location: 1)
                 ], startPoint: .top, endPoint: .bottom)
                 .overlay {
-                    LinearGradient(colors: [.clear, coordinator.artworkPalette.accent.opacity(
-                        appScheme == .dark ? 0.22 : 0.10
-                    )], startPoint: .top, endPoint: .bottomTrailing)
+                    LinearGradient(colors: [.clear, coordinator.artworkPalette.accent.opacity(0.22)],
+                                   startPoint: .top, endPoint: .bottomTrailing)
                 }
                 .padding(.top, resolvedCoverStyle == .immersive ? -60 : -28)
                 .ignoresSafeArea(edges: .bottom)
@@ -664,6 +664,23 @@ struct FullScreenLyricsView: View {
                 ZStack(alignment: .bottom) {
                     lyricsScrollCanvas
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .mask {
+                            LinearGradient(
+                                stops: showControls
+                                    ? [
+                                        .init(color: .black, location: 0.0),
+                                        .init(color: .black, location: 0.56),
+                                        .init(color: .clear, location: 0.78),
+                                        .init(color: .clear, location: 1.0)
+                                    ]
+                                    : [
+                                        .init(color: .black, location: 0.0),
+                                        .init(color: .black, location: 1.0)
+                                    ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
                         .clipped()
                         .contentShape(Rectangle())
                         .onTapGesture {
@@ -764,13 +781,6 @@ struct FullScreenLyricsView: View {
                         }
                         .padding(.top, 10)
                         .padding(.bottom, 8)
-                        .background(
-                            LinearGradient(
-                                colors: [.clear, lyricsBase.opacity(0.60), lyricsBase.opacity(0.86)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -812,14 +822,9 @@ struct FullScreenLyricsView: View {
                     .init(color: playerBase, location: 0.69)
                 ], startPoint: .top, endPoint: .bottom)
             } else {
-                playerBase
-                AppleMusicJellyBackdrop(preBlurredArtwork: coordinator.blurredArtworkImage,
-                                        palette: coordinator.artworkPalette, size: size,
-                                        isPlaying: moving)
-                if appScheme == .light {
-                    LinearGradient(colors: [.white.opacity(0.78), .white.opacity(0.66), .white.opacity(0.88)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
+                AlbumLyricBackground(artwork: coordinator.blurredArtworkImage,
+                                     palette: coordinator.artworkPalette, size: size,
+                                     moving: moving)
             }
         }
     }

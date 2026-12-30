@@ -26,6 +26,8 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         return !token.isEmpty
     }
 
+    public var currentAccessToken: String? { accessToken }
+
     public var hasValidClientID: Bool {
         let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmed.isEmpty && trimmed != "YOUR_SPOTIFY_CLIENT_ID"

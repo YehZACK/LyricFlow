@@ -294,7 +294,14 @@ public final class AppCoordinator {
 
     public func manualSearch(title: String, artist: String) async {
         guard let snap = snapshot else { return }
-        let result = await fetcher.searchCandidates(title: title, artist: artist, duration: snap.duration)
+        let result = await fetcher.searchCandidates(
+            title: title,
+            artist: artist,
+            album: snap.album,
+            duration: snap.duration,
+            spotifyTrackID: snap.source == .spotify ? snap.trackID : nil,
+            spotifyAccessToken: snap.source == .spotify ? spotify.currentAccessToken : nil
+        )
         guard !Task.isCancelled, !usingImportedLyrics, snapshot?.importKey == snap.importKey else { return }
         candidateLyrics = result
     }
@@ -648,7 +655,10 @@ public final class AppCoordinator {
         let candidates = await fetcher.searchCandidates(
             title: snap.title,
             artist: snap.artist,
-            duration: snap.duration
+            album: snap.album,
+            duration: snap.duration,
+            spotifyTrackID: snap.source == .spotify ? snap.trackID : nil,
+            spotifyAccessToken: snap.source == .spotify ? spotify.currentAccessToken : nil
         )
         guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
         candidateLyrics = candidates
