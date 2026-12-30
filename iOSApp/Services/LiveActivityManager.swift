@@ -43,7 +43,7 @@ public final class LiveActivityManager {
 
     private func content(_ state: State) -> ActivityContent<State> {
         // One timed fallback at the next lyric boundary if the app is suspended.
-        ActivityContent(state: state, staleDate: state.nextLineDate)
+        ActivityContent(state: state, staleDate: state.nextLineDate, relevanceScore: 0)
     }
 
     public func update(state: LyricActivityAttributes.ContentState) {

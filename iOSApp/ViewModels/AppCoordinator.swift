@@ -4,6 +4,8 @@ import SwiftData
 import SwiftUI
 import UIKit
 
+enum RadioCommand { case shuffle, playPause, previous, next }
+
 @MainActor
 @Observable
 public final class AppCoordinator {
@@ -30,23 +32,11 @@ public final class AppCoordinator {
             pushLiveActivityUpdate(startIfNeeded: false)
         }
     }
-    public var lockScreenOnly: Bool = UserDefaults.standard.bool(forKey: "lf_lockScreenOnly") {
-        didSet {
-            UserDefaults.standard.set(lockScreenOnly, forKey: "lf_lockScreenOnly")
-            pushLiveActivityUpdate(startIfNeeded: false)
-        }
+    public var lockFontSize: String = UserDefaults.standard.string(forKey: "lf_islandFontSize") ?? "standard" {
+        didSet { UserDefaults.standard.set(lockFontSize, forKey: "lf_islandFontSize"); pushLiveActivityUpdate(startIfNeeded: false) }
     }
-    public var islandWidthMode: String = UserDefaults.standard.string(forKey: "lf_islandWidthMode") ?? "standard" {
-        didSet { UserDefaults.standard.set(islandWidthMode, forKey: "lf_islandWidthMode"); pushLiveActivityUpdate(startIfNeeded: false) }
-    }
-    public var islandFontSize: String = UserDefaults.standard.string(forKey: "lf_islandFontSize") ?? "standard" {
-        didSet { UserDefaults.standard.set(islandFontSize, forKey: "lf_islandFontSize"); pushLiveActivityUpdate(startIfNeeded: false) }
-    }
-    public var islandUseArtworkColor: Bool = (UserDefaults.standard.object(forKey: "lf_islandUseArtColor") as? Bool ?? true) {
-        didSet { UserDefaults.standard.set(islandUseArtworkColor, forKey: "lf_islandUseArtColor"); pushLiveActivityUpdate(startIfNeeded: false) }
-    }
-    public var islandShowTranslation: Bool = UserDefaults.standard.bool(forKey: "lf_islandShowTrans") {
-        didSet { UserDefaults.standard.set(islandShowTranslation, forKey: "lf_islandShowTrans"); pushLiveActivityUpdate(startIfNeeded: false) }
+    public var lockUseArtworkColor: Bool = (UserDefaults.standard.object(forKey: "lf_islandUseArtColor") as? Bool ?? true) {
+        didSet { UserDefaults.standard.set(lockUseArtworkColor, forKey: "lf_islandUseArtColor"); pushLiveActivityUpdate(startIfNeeded: false) }
     }
     public var pipEnabled: Bool = false
     public var statusMessage: String = "尚未播放音樂"
@@ -99,9 +89,6 @@ public final class AppCoordinator {
     private let defaultLeadOffsetMs: Double = 0
     @ObservationIgnored private var backgroundSync: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var backgroundDeadline: Task<Void, Never>?
-    @ObservationIgnored private var marquee: IslandMarquee?
-    @ObservationIgnored private var lastStep = 0
-
     /// Finish the current playback synchronization during the finite background
     /// grace period. Never restart the task until another foreground session.
     public func handleScenePhase(_ phase: ScenePhase) {
@@ -221,7 +208,6 @@ public final class AppCoordinator {
 
     private func stopLiveLyrics() {
         finishBackgroundSync()
-        marquee = nil
         liveActivity.stop()
     }
 
@@ -323,30 +309,6 @@ public final class AppCoordinator {
 
     var usingImportedLyrics: Bool { lyrics?.id.hasPrefix("local_") == true }
 
-    func importLocalLyricFile(url: URL, for track: PlaybackSnapshot) async throws {
-        let document = try await ImportedLyrics.read(url, for: track)
-        try Task.checkCancellation()
-        guard snapshot?.importKey == track.importKey else { throw ImportedLyrics.Failure.trackChanged }
-        guard let context = modelContext else { throw ImportedLyrics.Failure.storage }
-        let key = track.importKey
-        let descriptor = FetchDescriptor<TrackPreference>(predicate: #Predicate { $0.trackKey == key })
-        let existing = try context.fetch(descriptor).first
-        let record = existing ?? TrackPreference(trackKey: key)
-        let previous = record.cachedLyricsJSON
-        record.cachedLyricsJSON = try JSONEncoder().encode(document)
-        if existing == nil { context.insert(record) }
-        do {
-            try context.save()
-        } catch {
-            if existing == nil { context.delete(record) }
-            else { record.cachedLyricsJSON = previous }
-            throw ImportedLyrics.Failure.storage
-        }
-        lyricLoadTask?.cancel()
-        translationTask?.cancel()
-        applyImportedLyrics(document)
-    }
-
     private func applyImportedLyrics(_ document: LyricsDocument) {
         // Keep the file's own translation. Don't submit local text to translation services.
         lyrics = document
@@ -385,7 +347,7 @@ public final class AppCoordinator {
     @ObservationIgnored private var radioRefresh: Task<Void, Never>?
 
     /// Do not fake playback state when the app only recognizes ambient audio.
-    public func performRadioAction(_ action: () -> Void) {
+    func performRadioAction(_ command: RadioCommand) {
         radioRefresh?.cancel()
         radioNotice = nil
         switch selectedSource {
@@ -396,9 +358,11 @@ public final class AppCoordinator {
                 radioNotice = "請先在設定中登入 Spotify，再選擇播放裝置。"
                 return
             }
-            action()
+            sendRadioCommand(command)
         case .appleMusic:
-            action()
+            let before = snapshot
+            let shuffle = isShuffleEnabled
+            sendRadioCommand(command)
             // A system-player notification can arrive late or be coalesced.
             radioRefresh = Task { [weak self] in
                 for delay in [250_000_000, 650_000_000] {
@@ -406,9 +370,31 @@ public final class AppCoordinator {
                     guard !Task.isCancelled, let self, self.selectedSource == .appleMusic else { return }
                     self.appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: self.snapshot)
                 }
-                guard let self, self.snapshot == nil else { return }
-                self.radioNotice = "請確認已允許音樂存取，並先在 Apple Music 播放一首歌。"
+                guard let self else { return }
+                guard let after = self.snapshot else {
+                    self.radioNotice = "請確認已允許音樂存取，並先在 Apple Music 播放一首歌。"
+                    return
+                }
+                guard let before else { return }
+                if command == .playPause && before.isPlaying == after.isPlaying {
+                    self.radioNotice = "Apple Music 尚未切換播放狀態，請確認音樂權限或回到音樂 App 查看。"
+                } else if command == .shuffle && shuffle == self.isShuffleEnabled {
+                    self.radioNotice = "Apple Music 尚未變更隨機播放，請確認目前的播放佇列。"
+                } else if (command == .next || command == .previous),
+                          before.trackID == after.trackID, before.title == after.title,
+                          abs(before.currentPosition() - after.currentPosition()) < 0.5 {
+                    self.radioNotice = "曲目尚未切換，請確認 Apple Music 佇列有可切換的歌曲。"
+                }
             }
+        }
+    }
+
+    private func sendRadioCommand(_ command: RadioCommand) {
+        switch command {
+        case .shuffle: toggleShuffle()
+        case .playPause: togglePlayPause()
+        case .previous: previousTrack()
+        case .next: nextTrack()
         }
     }
 
@@ -672,7 +658,6 @@ public final class AppCoordinator {
             lastLoadedTrackKey = nil
             statusMessage = "目前沒有正在播放的音樂"
             if hadSnapshot || liveActivity.isRunning {
-                marquee = nil
                 liveActivity.update(state: .init(trackTitle: "", artist: "",
                                                  currentLine: statusMessage, isPlaying: false))
             }
@@ -805,7 +790,7 @@ public final class AppCoordinator {
     }
 
     private func triggerTranslationIfNeeded(for doc: LyricsDocument, trackKey: String) {
-        guard showTranslation || (liveActivityEnabled && (lockScreenShowTranslation || islandShowTranslation)),
+        guard showTranslation || (liveActivityEnabled && lockScreenShowTranslation),
               translator.needsTranslation(doc) else { return }
         translationTask?.cancel()
         translationTask = Task {
@@ -855,12 +840,6 @@ public final class AppCoordinator {
             if liveActivityEnabled {
                 pushLiveActivityUpdate(startIfNeeded: snap.isPlaying)
             }
-        } else if liveActivityEnabled, snap.isPlaying, let marquee, marquee.pageCount > 1,
-                  let index = newIndex, doc.lines.indices.contains(index) {
-            let position = snap.currentPosition(offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs)
-            let line = doc.lines[index]
-            let step = marquee.step(elapsed: position - line.startTime, duration: line.endTime - line.startTime)
-            if step != lastStep { pushLiveActivityUpdate(startIfNeeded: false) }
         }
     }
 
@@ -907,10 +886,7 @@ public final class AppCoordinator {
             return result
         }
         let text = clipped(current, bytes: 480) ?? ""
-        let layout = IslandMarquee(text: text, widthMode: islandWidthMode, fontMode: islandFontSize)
-        marquee = layout
-        lastStep = line.map { layout.step(elapsed: pos - $0.startTime, duration: $0.endTime - $0.startTime) } ?? 0
-        let includeTranslation = lockScreenShowTranslation || islandShowTranslation
+        let includeTranslation = lockScreenShowTranslation
         var state = LyricActivityAttributes.ContentState(
             trackTitle: clipped(snap.title, bytes: 128) ?? "",
             artist: clipped(snap.artist, bytes: 96) ?? "",
@@ -922,17 +898,14 @@ public final class AppCoordinator {
             nextTranslatedLine: includeTranslation ? clipped(nextLineObj?.translatedText) : nil,
             isPlaying: snap.isPlaying,
             progress: progress,
-            islandWidthMode: islandWidthMode,
-            islandFontSize: islandFontSize,
-            useArtworkColor: islandUseArtworkColor,
-            showIslandTranslation: islandShowTranslation,
+            islandFontSize: lockFontSize,
+            useArtworkColor: lockUseArtworkColor,
             showLockTranslation: lockScreenShowTranslation,
-            tintHex: islandUseArtworkColor ? currentArtworkTintHex : nil
+            tintHex: lockUseArtworkColor ? currentArtworkTintHex : nil
         )
         state.lineIndex = activeLineIndex
-        state.marqueeStep = lastStep
         state.compatibilityGlass = lockGlassCompatibility
-        state.hideDynamicIsland = lockScreenOnly
+        state.hideDynamicIsland = true
         if snap.isPlaying, let next = nextLineObj, next.startTime > pos {
             let offset = trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs
             state.nextLineDate = snap.trackStartDate.addingTimeInterval(next.startTime - offset / 1000)

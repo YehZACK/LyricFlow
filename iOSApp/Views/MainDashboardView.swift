@@ -64,59 +64,6 @@ enum LFDesign {
     static let sectionSpacing: CGFloat = 16
 }
 
-/// The legend, indicator and metal cap form one continuous hit target.
-private struct RadioHardwareKeyStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let active: Bool
-    let showsLED: Bool
-    let legend: String
-    let led = Color(red: 0.32, green: 0.90, blue: 0.59)
-
-    func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        let cap = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        let highlight = Color(red: 0.43, green: 0.32, blue: 0.35)
-        let graphite = Color(red: 0.21, green: 0.17, blue: 0.19)
-        let wine = Color(red: 0.32, green: 0.18, blue: 0.22)
-        let top = pressed ? graphite : highlight
-        let bottom = pressed ? wine : graphite
-
-        VStack(spacing: 6) {
-            HStack(spacing: 3) {
-                if showsLED {
-                    Circle()
-                        .fill(active ? led : Color.white.opacity(0.24))
-                        .frame(width: 5, height: 5)
-                        .shadow(color: active ? led.opacity(0.7) : .clear, radius: 3)
-                }
-                Text(legend)
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    .foregroundStyle(Color.white.opacity(active ? 1 : 0.8))
-            }
-            .frame(height: 12)
-            configuration.label
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(pressed ? led : Color(red: 1, green: 0.94, blue: 0.91))
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background {
-                    cap.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
-                        .shadow(color: .black.opacity(0.48), radius: pressed ? 1 : 3, y: pressed ? 0 : 3)
-                        .allowsHitTesting(false)
-                }
-                .overlay {
-                    cap.strokeBorder(Color.white.opacity(pressed ? 0.10 : 0.21), lineWidth: 0.75)
-                        .allowsHitTesting(false)
-                }
-                .offset(y: pressed && !reduceMotion ? 2 : 0)
-        }
-        .frame(minWidth: 44, maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .animation(reduceMotion ? nil : LFDesign.chipSpring, value: pressed)
-    }
-}
-
 private struct LFCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -165,7 +112,6 @@ private extension View {
 
 private enum DashboardBottomTab: Int, CaseIterable, Identifiable {
     case home
-    case share
     case settings
 
     var id: Int { rawValue }
@@ -173,7 +119,6 @@ private enum DashboardBottomTab: Int, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .home: return "主頁"
-        case .share: return "分享"
         case .settings: return "設定"
         }
     }
@@ -181,7 +126,6 @@ private enum DashboardBottomTab: Int, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: return "house"
-        case .share: return "square.and.arrow.up"
         case .settings: return "gearshape"
         }
     }
@@ -194,6 +138,8 @@ struct MainDashboardView: View {
     @Environment(\.openURL) private var openURL
 
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
+    @AppStorage(RadioPalette.key) private var radioRGB = RadioPalette.original
+    private var palette: RadioPalette { RadioPalette(radioRGB) }
     @State private var activeBottomTab: DashboardBottomTab = .home
 
     @State private var showFullScreen = false
@@ -204,27 +150,24 @@ struct MainDashboardView: View {
     @State private var artistService = ArtistInfoService.shared
 
     var body: some View {
-        // Official iOS 26 Native Liquid Glass TabView
-        TabView(selection: $activeBottomTab) {
+        ZStack {
             homeTabContent
-                .tabItem {
-                    Label(DashboardBottomTab.home.title, systemImage: DashboardBottomTab.home.icon)
-                }
-                .tag(DashboardBottomTab.home)
-
-            LyricCardShareView(embeddedInTab: true)
-                .environment(coordinator)
-                .tabItem {
-                    Label(DashboardBottomTab.share.title, systemImage: DashboardBottomTab.share.icon)
-                }
-                .tag(DashboardBottomTab.share)
-
-            SettingsAndPaywallView(appearance: $appearance, embeddedInTab: true)
-                .environment(coordinator)
-                .tabItem {
-                    Label(DashboardBottomTab.settings.title, systemImage: DashboardBottomTab.settings.icon)
-                }
-                .tag(DashboardBottomTab.settings)
+                .opacity(activeBottomTab == .home ? 1 : 0)
+                .allowsHitTesting(activeBottomTab == .home)
+                .accessibilityHidden(activeBottomTab != .home)
+            if activeBottomTab == .settings {
+                SettingsAndPaywallView(appearance: $appearance, embeddedInTab: true)
+                    .environment(coordinator)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                cornerButton(.home)
+                Spacer(minLength: 16)
+                cornerButton(.settings)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
         }
         .tint(LFDesign.tabActiveTint)
         .onAppear {
@@ -256,6 +199,26 @@ struct MainDashboardView: View {
         .preferredColorScheme(appearance.colorScheme)
     }
 
+    private func cornerButton(_ tab: DashboardBottomTab) -> some View {
+        let selected = activeBottomTab == tab
+        return Button {
+            guard !selected else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            activeBottomTab = tab
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: selected ? tab.icon + ".fill" : tab.icon)
+                Text(tab.title)
+            }
+            .font(.system(size: 16, weight: selected ? .bold : .medium))
+            .foregroundStyle(selected ? LFDesign.tabActiveTint : Color.primary)
+            .frame(minWidth: 84, minHeight: 44)
+            .contentShape(Capsule())
+        }
+        .lfOfficialGlassButton(controlSize: .regular)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func refreshArtistProfile() {
         artistService.update(
             artist: coordinator.snapshot?.artist,
@@ -269,8 +232,8 @@ struct MainDashboardView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: LFDesign.sectionSpacing) {
                     headerRow
-                    retroRadioPlayerCard
-                    artistDiscoverySection
+                    retroRadioPlayerCard.zIndex(1)
+                    artistDiscoverySection.contentShape(Rectangle())
                 }
                 .padding(.horizontal, LFDesign.outerPadding)
                 .padding(.top, 8)
@@ -354,22 +317,21 @@ struct MainDashboardView: View {
 
     // MARK: - Retro Radio Hardware Card (Broken into clean subviews for fast Swift type-checking)
     private var retroRadioPlayerCard: some View {
-        let artworkTint = coordinator.artworkPalette.accent
         let isPlaying = coordinator.snapshot?.isPlaying == true
-        let chassisBase = Color(red: 0.145, green: 0.086, blue: 0.102)
 
         return VStack(spacing: 16) {
-            radioDisplayWindow(isPlaying: isPlaying, artworkTint: artworkTint)
+            radioDisplayWindow(isPlaying: isPlaying)
 
             Rectangle()
-                .fill(Color.white.opacity(0.06))
+                .fill(palette.legend.color.opacity(0.16))
                 .frame(height: 0.8)
                 .padding(.horizontal, 4)
 
             radioHardwareDeck(isPlaying: isPlaying)
+                .zIndex(2)
         }
         .padding(16)
-        .background(radioChassisBackground(base: chassisBase, tint: artworkTint).allowsHitTesting(false))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(palette.shell.color).allowsHitTesting(false))
         .overlay(radioChassisBorder.allowsHitTesting(false))
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.20),
@@ -377,21 +339,6 @@ struct MainDashboardView: View {
             x: 0,
             y: 10
         )
-    }
-
-    private func radioChassisBackground(base: Color, tint: Color) -> some View {
-        RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .fill(base)
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [tint.opacity(0.18), Color.black.opacity(0.28)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            )
     }
 
     private var radioChassisBorder: some View {
@@ -406,8 +353,8 @@ struct MainDashboardView: View {
             )
     }
 
-    private func radioDisplayWindow(isPlaying: Bool, artworkTint: Color) -> some View {
-        let screenBase = Color(red: 0.188, green: 0.118, blue: 0.137)
+    private func radioDisplayWindow(isPlaying: Bool) -> some View {
+        let screenBase = palette.display.color
         return TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
             let elapsed = computeElapsed(at: timeline.date)
             let progress = computeProgress(elapsed: elapsed)
@@ -421,21 +368,12 @@ struct MainDashboardView: View {
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(screenBase)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [artworkTint.opacity(0.14), Color.clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    )
             )
-            .overlay(
+            .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6)
-            )
+                    .strokeBorder(Color.white.opacity(0.13), lineWidth: 0.7)
+                    .allowsHitTesting(false)
+            }
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .onTapGesture {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -473,7 +411,7 @@ struct MainDashboardView: View {
                     if let snap = coordinator.snapshot, snap.duration > 0 {
                         Text("\(Self.formatTime(elapsed)) / \(Self.formatTime(snap.duration))")
                             .font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundStyle(Color.white.opacity(0.62))
+                            .foregroundStyle(Color.white.opacity(0.84))
                     }
                 }
 
@@ -488,7 +426,7 @@ struct MainDashboardView: View {
                     AppleMusicMarqueeText(
                         text: coordinator.snapshot?.artist ?? coordinator.statusMessage,
                         font: .system(size: 14, weight: .regular),
-                        color: Color.white.opacity(0.64)
+                        color: Color.white.opacity(0.84)
                     )
                     .frame(height: 20)
                 }
@@ -509,7 +447,7 @@ struct MainDashboardView: View {
                     Color.white.opacity(0.08)
                     Image(systemName: "music.note")
                         .font(.system(size: 26, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.white.opacity(0.84))
                 }
             }
         }
@@ -527,7 +465,7 @@ struct MainDashboardView: View {
             HStack(spacing: 8) {
                 Text("即時歌詞")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.56))
+                    .foregroundStyle(Color.white.opacity(0.84))
                 Spacer()
                 if coordinator.selectedSource == .spotify && !coordinator.spotify.isConnected {
                     Button {
@@ -553,7 +491,7 @@ struct MainDashboardView: View {
                 if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
                     Text(translated)
                         .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(Color.white.opacity(0.64))
+                        .foregroundStyle(Color.white.opacity(0.84))
                         .lineLimit(2)
                         .minimumScaleFactor(0.88)
                         .contentTransition(.opacity)
@@ -580,7 +518,7 @@ struct MainDashboardView: View {
                     .fill(Color.white.opacity(0.12))
                     .frame(height: 3)
                 Capsule()
-                    .fill(Color.white.opacity(isPlaying ? 0.78 : 0.35))
+                    .fill(Color.white.opacity(isPlaying ? 0.98 : 0.82))
                     .frame(width: max(0, geo.size.width * progress), height: 3)
             }
         }
@@ -592,7 +530,7 @@ struct MainDashboardView: View {
             VStack(spacing: 4) {
                 ForEach(0..<7, id: \.self) { _ in
                     Capsule()
-                        .fill(Color.black.opacity(0.55))
+                        .fill(palette.legend.color.opacity(0.37))
                         .frame(height: 3.2)
                         .overlay(
                             Capsule()
@@ -600,69 +538,28 @@ struct MainDashboardView: View {
                         )
                 }
             }
-            .frame(minWidth: 28, idealWidth: 64, maxWidth: 64)
+            .frame(minWidth: 22, idealWidth: 54, maxWidth: 64)
             .padding(.bottom, 1)
             .accessibilityHidden(true)
 
             HStack(spacing: 8) {
-                radioKeyButton(
-                    label: "SHUFFLE", symbol: "shuffle",
-                    ledActive: coordinator.isShuffleEnabled,
-                    showLed: true,
-                    accessibilityLabel: coordinator.isShuffleEnabled ? "關閉隨機播放" : "開啟隨機播放"
-                ) {
-                    coordinator.toggleShuffle()
-                }
-
-                radioKeyButton(
-                    label: isPlaying ? "PAUSE" : "PLAY", symbol: isPlaying ? "pause.fill" : "play.fill",
-                    ledActive: isPlaying,
-                    showLed: true,
-                    accessibilityLabel: isPlaying ? "暫停播放" : "開始播放"
-                ) {
-                    coordinator.togglePlayPause()
-                }
-
-                radioKeyButton(
-                    label: "PREV", symbol: "backward.fill",
-                    ledActive: false,
-                    showLed: false,
-                    accessibilityLabel: "上一首"
-                ) {
-                    coordinator.previousTrack()
-                }
-
-                radioKeyButton(
-                    label: "NEXT", symbol: "forward.fill",
-                    ledActive: false,
-                    showLed: false,
-                    accessibilityLabel: "下一首"
-                ) {
-                    coordinator.nextTrack()
-                }
+                key(.shuffle, "SHUFFLE", "shuffle", coordinator.isShuffleEnabled ? "關閉隨機播放" : "開啟隨機播放",
+                    active: coordinator.isShuffleEnabled)
+                key(.playPause, isPlaying ? "PAUSE" : "PLAY", isPlaying ? "pause.fill" : "play.fill",
+                    isPlaying ? "暫停播放" : "開始播放", active: isPlaying)
+                key(.previous, "PREV", "backward.fill", "上一首")
+                key(.next, "NEXT", "forward.fill", "下一首")
             }
             .frame(maxWidth: .infinity)
+            .layoutPriority(1)
         }
     }
 
-    private func radioKeyButton(
-        label: String,
-        symbol: String,
-        ledActive: Bool,
-        showLed: Bool,
-        accessibilityLabel: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            coordinator.performRadioAction(action)
-        } label: {
-            Image(systemName: symbol)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(RadioHardwareKeyStyle(active: ledActive, showsLED: showLed, legend: label))
-        .accessibilityLabel(accessibilityLabel)
+    private func key(_ command: RadioCommand, _ legend: String, _ symbol: String,
+                     _ title: String, active: Bool = false) -> some View {
+        RadioKey(palette: palette, legend: legend, symbol: symbol, active: active,
+                 hasLight: command == .shuffle || command == .playPause, title: title,
+                 action: { coordinator.performRadioAction(command) })
     }
 
     // MARK: - Live Artist Discovery Cards (Spotify-style: 藝人簡介 / 提供者 / 熱門作品 / 佇列中下一首)
@@ -718,6 +615,7 @@ struct MainDashboardView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 208)
                 .clipped()
+                .contentShape(Rectangle())
                 .overlay(
                     LinearGradient(
                         stops: [
@@ -744,6 +642,7 @@ struct MainDashboardView: View {
                 }
                 .padding(16)
             }
+            .allowsHitTesting(false)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {

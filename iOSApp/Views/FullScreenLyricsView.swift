@@ -3,7 +3,6 @@ import AVKit
 import MediaPlayer
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Synced lyrics and artwork share one player and one selected music source.
 struct FullScreenLyricsView: View {
@@ -43,11 +42,9 @@ struct FullScreenLyricsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppStorage(CoverStyle.storageKey) private var coverStyle: CoverStyle = .automatic
-    @State private var pickingLyrics = false
     @State private var importTarget: PlaybackSnapshot?
     @State private var importMessage: String?
     @State private var confirmingRemoval = false
-    @State private var importing = false
 
     var body: some View {
         GeometryReader { safeGeo in
@@ -198,21 +195,6 @@ struct FullScreenLyricsView: View {
             scrollIdleTask?.cancel()
             scrollIdleTask = nil
         }
-        .fileImporter(isPresented: $pickingLyrics, allowedContentTypes: lyricTypes) { result in
-            guard let target = importTarget else { return }
-            switch result {
-            case .failure(let error): importMessage = error.localizedDescription
-            case .success(let url):
-                importing = true
-                Task { @MainActor in
-                    defer { importing = false }
-                    do {
-                        try await coordinator.importLocalLyricFile(url: url, for: target)
-                        importMessage = "已儲存〈\(target.title)〉的本機歌詞。清除快取時會保留這份歌詞。"
-                    } catch { importMessage = error.localizedDescription }
-                }
-            }
-        }
         .alert("Spotify 播放控制", isPresented: Binding(
             get: { coordinator.seekError != nil }, set: { if !$0 { coordinator.seekError = nil } }
         )) {
@@ -253,24 +235,14 @@ struct FullScreenLyricsView: View {
 
     }
 
-    private var lyricTypes: [UTType] {
-        let customTypes = ["lrc", "ttml"].compactMap { UTType(filenameExtension: $0) }
-        return [UTType.plainText, UTType.xml] + customTypes
-    }
-
-    @ViewBuilder private var fileMenu: some View {
-        Button(coordinator.usingImportedLyrics ? "替換本機歌詞" : "匯入歌詞（LRC / TTML）",
-               systemImage: "doc.badge.plus") {
-            importTarget = coordinator.snapshot
-            pickingLyrics = true
-        }
-        .disabled(coordinator.snapshot == nil || importing)
+    // Previous installations may have saved a local copy. Offer removal only.
+    @ViewBuilder private var savedCopyMenu: some View {
         if coordinator.usingImportedLyrics {
             Button("移除本機歌詞", systemImage: "trash", role: .destructive) {
                 importTarget = coordinator.snapshot
                 confirmingRemoval = true
             }
-            .disabled(importing)
+            Divider()
         }
     }
 
@@ -285,7 +257,7 @@ struct FullScreenLyricsView: View {
                 coordinator.selectCandidateLyric(first)
             }
         }
-        .disabled(coordinator.usingImportedLyrics || importing)
+        .disabled(coordinator.usingImportedLyrics)
     }
 
     private func switchPlayerMode() {
@@ -380,8 +352,7 @@ struct FullScreenLyricsView: View {
 
                         // More / Lyric Source Switcher, Font Size & Close Menu
                         Menu {
-                            fileMenu
-                            Divider()
+                            savedCopyMenu
                             Button("切換橫向模式", systemImage: "rectangle.landscape.rotate") {
                                 toggleOrientation(currentlyLandscape: false)
                             }
@@ -433,22 +404,21 @@ struct FullScreenLyricsView: View {
         }
     }
 
-    /// Unified silky pull-to-dismiss gesture shared across the gray grabber bar & song-title band.
+    /// Only the grabber, header and cover stage participate. Sliders and lyric scrolling stay independent.
     private func pullToDismissGesture(isLandscape: Bool) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .onChanged { value in
                 let dy = value.translation.height
-                if dy >= 0 {
-                    // Direct 1:1 follow with slight soft damping on very long pulls
-                    dragDismissOffset = dy <= 220 ? dy : 220 + (dy - 220) * 0.35
-                } else {
-                    dragDismissOffset = max(-10, dy * 0.12)
+                guard dy > 0, dy > abs(value.translation.width) else {
+                    dragDismissOffset = 0
+                    return
                 }
+                dragDismissOffset = dy <= 220 ? dy : 220 + (dy - 220) * 0.35
             }
             .onEnded { value in
                 let dy = value.translation.height
                 let predicted = value.predictedEndTranslation.height
-                if dy > 95 || predicted > 180 {
+                if dy > abs(value.translation.width), dy >= 18, (dy >= 80 || predicted >= 170) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     dismissLyrics(wasLandscape: isLandscape)
                 } else {
@@ -465,7 +435,9 @@ struct FullScreenLyricsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, 8)
             .padding(.bottom, 14)
-            .allowsHitTesting(false)
+            // The animated cover floats above this surface and passes touches through.
+            .contentShape(Rectangle())
+            .gesture(pullToDismissGesture(isLandscape: false))
             .accessibilityHidden(true)
     }
 
@@ -577,8 +549,7 @@ struct FullScreenLyricsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Menu {
-                    fileMenu
-                    Divider()
+                    savedCopyMenu
                     Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
                         coordinator.showTranslation.toggle()
                     }
@@ -672,8 +643,7 @@ struct FullScreenLyricsView: View {
                         .accessibilityLabel("切回直向模式")
 
                         Menu {
-                            fileMenu
-                            Divider()
+                            savedCopyMenu
                             Button("切回直向模式", systemImage: "rectangle.portrait.rotate") {
                                 toggleOrientation(currentlyLandscape: true)
                             }

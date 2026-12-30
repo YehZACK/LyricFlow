@@ -12,90 +12,28 @@ struct LyricLiveActivityWidget: Widget {
                 current: state.currentLine,
                 translation: state.showLockTranslation ? state.translatedLine : nil,
                 next: state.nextLine,
-                fontSize: lockFontSize(state.islandFontSize),
+                fontSize: LockLyricLayout.fontSize(state.islandFontSize),
                 tint: state.useArtworkColor ? colorFromHex(state.tintHex) : nil,
                 compatibilityGlass: state.compatibilityGlass == true
             )
             .activityBackgroundTint(Color.black.opacity(0.01))
             .activitySystemActionForegroundColor(.white)
-        } dynamicIsland: { context in
-            let state = context.state.displayed(isStale: context.isStale)
-            let textColor: Color = state.useArtworkColor ? (colorFromHex(state.tintHex) ?? .white) : .white
-            let layout = IslandMarquee(text: state.currentLine, widthMode: state.islandWidthMode,
-                                        fontMode: state.islandFontSize)
-            let page = layout.page(state.marqueeStep ?? 0)
-
-            return DynamicIsland {
-                DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 4) {
-                        Text(state.currentLine)
-                            .font(.system(size: expandedFontSize(state.islandFontSize), weight: .bold))
-                            .foregroundStyle(textColor)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.82)
-
-                        if state.showIslandTranslation, let tr = state.translatedLine, !tr.isEmpty {
-                            Text(tr)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.82))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(1)
-                        }
-
-                        if let next = state.nextLine, !next.isEmpty {
-                            Text(next)
-                                .font(.system(size: 11, weight: .regular))
-                                .foregroundStyle(.white.opacity(0.45))
-                                .lineLimit(1)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                }
+        } dynamicIsland: { _ in
+            // ActivityConfiguration requires an island. Leave every region empty,
+            // including when a pre-upgrade activity carries old island settings.
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.center) { EmptyView() }
             } compactLeading: {
-                if state.hideDynamicIsland == true {
-                    EmptyView()
-                } else {
-                    IslandSegment(text: page.leading, layout: layout, color: textColor)
-                        .accessibilityLabel(Text(verbatim: state.currentLine))
-                }
+                EmptyView()
             } compactTrailing: {
-                if state.hideDynamicIsland == true {
-                    EmptyView()
-                } else if layout.wide && !page.trailing.isEmpty {
-                    IslandSegment(text: page.trailing, layout: layout, color: textColor)
-                        .accessibilityHidden(true)
-                } else {
-                    EmptyView()
-                }
+                EmptyView()
             } minimal: {
-                if state.hideDynamicIsland == true {
-                    EmptyView()
-                } else {
-                    Text(verbatim: String(page.leading.prefix(2)))
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(textColor)
-                        .accessibilityLabel(Text(verbatim: state.currentLine))
-                }
+                EmptyView()
             }
-        }
-    }
-
-    private func expandedFontSize(_ mode: String) -> CGFloat {
-        switch mode {
-        case "small": return 14
-        case "large": return 19
-        default: return 16
-        }
-    }
-
-    private func lockFontSize(_ mode: String) -> CGFloat {
-        switch mode {
-        case "small": return 15
-        case "large": return 20
-        default: return 17
+            .contentMargins(.all, 0, for: .compactLeading)
+            .contentMargins(.all, 0, for: .compactTrailing)
+            .contentMargins(.all, 0, for: .minimal)
+            .contentMargins(.all, 0, for: .expanded)
         }
     }
 

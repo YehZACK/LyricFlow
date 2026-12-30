@@ -9,7 +9,7 @@ struct SettingsAndPaywallView: View {
     var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.14"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.15"
     }()
 
     var body: some View {
@@ -19,6 +19,13 @@ struct SettingsAndPaywallView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     settingsSection(title: "外觀") {
                         AppearancePicker(selection: $appearance)
+                        Divider()
+                        NavigationLink {
+                            RadioAppearanceView()
+                        } label: {
+                            settingsNavRow(title: "收音機配色", icon: "paintpalette.fill", iconBg: .indigo)
+                        }
+                        .buttonStyle(.plain)
                         Divider()
                         VStack(alignment: .leading, spacing: 10) {
                             Label("專輯封面", systemImage: "photo.on.rectangle")
@@ -46,10 +53,10 @@ struct SettingsAndPaywallView: View {
                         Divider()
 
                         NavigationLink {
-                            DynamicIslandSettingsView()
+                            LockLyricsSettingsView()
                                 .environment(coordinator)
                         } label: {
-                            settingsNavRow(title: "動態島＆鎖定畫面", icon: "capsule.inset.filled", iconBg: Color(red: 0.94, green: 0.25, blue: 0.46))
+                            settingsNavRow(title: "鎖定畫面歌詞", icon: "lock.fill", iconBg: Color(red: 0.94, green: 0.25, blue: 0.46))
                         }
                         .buttonStyle(.plain)
                     }
@@ -393,7 +400,7 @@ private struct GeneralSettingsDetailView: View {
                     .buttonStyle(.plain)
                     .background(cardBackground)
 
-                    footerText("保留本機匯入的歌詞、單曲時間微調與偏好設定")
+                    footerText("保留舊版本機歌詞、單曲時間微調與偏好設定")
                 }
             }
             .padding(.horizontal, 18)
@@ -627,60 +634,30 @@ private struct SpotifyConnectView: View {
     }
 }
 
-private struct DynamicIslandSettingsView: View {
+private struct LockLyricsSettingsView: View {
     @Environment(AppCoordinator.self) private var coordinator
 
     var body: some View {
         @Bindable var coord = coordinator
-        let accent: Color = coordinator.islandUseArtworkColor ? coordinator.artworkPalette.accent : Color(red: 0.94, green: 0.25, blue: 0.46)
+        let accent: Color = coordinator.lockUseArtworkColor ? coordinator.artworkPalette.accent : Color(red: 0.94, green: 0.25, blue: 0.46)
         let index = coordinator.activeLineIndex ?? -1
         let lines = coordinator.lyrics?.lines ?? []
         let previous = lines.indices.contains(index - 1) ? lines[index - 1] : nil
         let line = lines.indices.contains(index) ? lines[index] : nil
         let next = lines.indices.contains(index + 1) ? lines[index + 1] : nil
         let text = line?.text ?? "跟著音樂，讓每一句歌詞輕輕滑過"
-        let layout = IslandMarquee(text: text, widthMode: coordinator.islandWidthMode,
-                                    fontMode: coordinator.islandFontSize)
         let translated = coordinator.lockScreenShowTranslation
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
-                TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
-                    let position = coordinator.snapshot?.currentPosition(
-                        at: timeline.date,
-                        offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
-                    ) ?? 0
-                    let elapsed = line.map { position - $0.startTime }
-                        ?? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6)
-                    let duration = line.map { $0.endTime - $0.startTime } ?? 6
-                    let step = layout.step(elapsed: elapsed, duration: duration)
-                    let page = layout.page(step)
-                    HStack(spacing: 0) {
-                        IslandSegment(text: page.leading, layout: layout, color: coordinator.islandUseArtworkColor ? accent : .white)
-                            .frame(width: layout.width)
-                        Color.clear.frame(width: 98, height: 18)
-                        if layout.wide {
-                            IslandSegment(text: page.trailing, layout: layout, color: coordinator.islandUseArtworkColor ? accent : .white)
-                                .frame(width: layout.width)
-                        }
-                    }
-                    .animation(.easeInOut(duration: 0.35), value: step)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(.black, in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
-
                 LockLyricCard(
                     previous: previous?.text,
                     previousTranslation: translated ? previous?.translatedText : nil,
                     current: text,
                     translation: translated ? line?.translatedText : nil,
                     next: next?.text,
-                    fontSize: previewLockFont,
-                    tint: coordinator.islandUseArtworkColor ? accent : nil,
+                    fontSize: LockLyricLayout.fontSize(coordinator.lockFontSize),
+                    tint: coordinator.lockUseArtworkColor ? accent : nil,
                     compatibilityGlass: coordinator.lockGlassCompatibility
                 )
                 .background(
@@ -695,7 +672,7 @@ private struct DynamicIslandSettingsView: View {
                         get: { coordinator.liveActivityEnabled },
                         set: { coordinator.toggleLiveActivity($0) }
                     )) {
-                        Text("啟用動態島＆鎖定畫面歌詞")
+                        Text("啟用鎖定畫面歌詞")
                             .font(.system(size: 16))
                             .foregroundStyle(.primary)
                     }
@@ -732,17 +709,6 @@ private struct DynamicIslandSettingsView: View {
                     }
                     #endif
 
-                    Toggle(isOn: $coord.lockScreenOnly) {
-                        Text("僅限顯示鎖定畫面（隱藏動態島）")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                    }
-                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-
-                    Divider()
-
                     HStack {
                         Text("自動關閉")
                             .font(.system(size: 16))
@@ -762,73 +728,37 @@ private struct DynamicIslandSettingsView: View {
                 }
                 .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-                // 動態島設置
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("動態島設置")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 14)
-
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text("歌詞顯示長度")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Picker("", selection: $coord.islandWidthMode) {
-                                Text("標準").tag("standard")
-                                Text("最長").tag("max")
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 140)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("主歌詞字級")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Picker("", selection: $coord.lockFontSize) {
+                            Text("小").tag("small")
+                            Text("標準").tag("standard")
+                            Text("大").tag("large")
                         }
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-
-                        Divider()
-
-                        HStack {
-                            Text("動態島字體")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Picker("", selection: $coord.islandFontSize) {
-                                Text("小").tag("small")
-                                Text("標準").tag("standard")
-                                Text("大").tag("large")
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 170)
-                        }
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-
-                        Divider()
-
-                        Toggle(isOn: $coord.islandUseArtworkColor) {
-                            Text("歌詞使用封面顏色")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                        }
-                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
-
-                        Divider()
-
-                        Toggle(isOn: $coord.islandShowTranslation) {
-                            Text("展開動態島時顯示翻譯")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                        }
-                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
+                        .pickerStyle(.segmented)
+                        .frame(width: 170)
                     }
-                    .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                }
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 16)
 
-                Text("標準模式在鏡頭左側顯示歌詞，最長模式會延伸至右側。長句會分段滑入。實際寬度、動畫和背景更新頻率由 iOS 決定。")
+                    Divider()
+
+                    Toggle(isOn: $coord.lockUseArtworkColor) {
+                        Text("背景使用封面顏色")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.primary)
+                    }
+                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                }
+                .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                Text("歌詞卡會保留固定高度。即時動態開啟時，iOS 可能在動態島保留空間，App 不會在島上顯示歌詞。")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
@@ -838,16 +768,8 @@ private struct DynamicIslandSettingsView: View {
             .padding(.bottom, 32)
         }
         .background(LFDesign.canvas.ignoresSafeArea())
-        .navigationTitle("動態島＆鎖定畫面")
+        .navigationTitle("鎖定畫面歌詞")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(LFDesign.canvas, for: .navigationBar)
-    }
-
-    private var previewLockFont: CGFloat {
-        switch coordinator.islandFontSize {
-        case "small": return 15
-        case "large": return 20
-        default: return 17
-        }
     }
 }
