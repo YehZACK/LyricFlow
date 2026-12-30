@@ -271,7 +271,7 @@ struct MainDashboardView: View {
         let isPlaying = coordinator.snapshot?.isPlaying == true
         return HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("靈動歌詞")
+                Text("AurisMUSIC")
                     .font(.system(size: 26, weight: .semibold, design: .default))
                     .foregroundStyle(.primary)
                 HStack(spacing: 6) {

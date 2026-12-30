@@ -19,7 +19,7 @@ struct LyricTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> LyricTimelineEntry {
         LyricTimelineEntry(
             date: Date(),
-            trackTitle: "LyricsFlowZ",
+            trackTitle: "AurisMUSIC",
             artist: "等待播放音樂",
             previousLine: nil,
             currentLine: "即時同步歌詞與繁中翻譯",
@@ -349,7 +349,7 @@ struct LyricHomeWidget: Widget {
         StaticConfiguration(kind: kind, provider: LyricTimelineProvider()) { entry in
             LyricHomeWidgetView(entry: entry)
         }
-        .configurationDisplayName("LyricsFlowZ 小工具")
+        .configurationDisplayName("AurisMUSIC 小工具")
         .description("在桌面即時顯示專輯封面、雙語同步歌詞與下一句預覽。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }

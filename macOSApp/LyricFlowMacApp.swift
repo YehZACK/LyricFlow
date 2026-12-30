@@ -33,7 +33,7 @@ struct LyricFlowMacApp: App {
 
         Settings {
             VStack(spacing: 12) {
-                Text("LyricsFlowZ（macOS）").font(.title3.bold())
+                Text("AurisMUSIC（macOS）").font(.title3.bold())
                 Button("開始偵測播放狀態") { monitor.start() }
                 Button("開啟桌面懸浮條") { panelController.show(monitor: monitor) }
             }
