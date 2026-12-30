@@ -256,7 +256,22 @@ struct FullScreenLyricsView: View {
         }
     }
 
-    private var searchLyricsButton: some View {
+    @ViewBuilder private var searchLyricsButton: some View {
+        if coordinator.prefersCoverForTrack {
+            Button("恢復這首歌的歌詞配對", systemImage: "arrow.counterclockwise") {
+                coordinator.setCoverOnly(false)
+            }
+        } else {
+            if hasLyrics {
+                Button("歌詞錯誤，改看專輯", systemImage: "exclamationmark.bubble") {
+                    coordinator.setCoverOnly(true)
+                }
+            }
+            retryLyricsButton
+        }
+    }
+
+    private var retryLyricsButton: some View {
         Button("重新搜尋歌詞", systemImage: "arrow.clockwise") {
             guard let snap = coordinator.snapshot else { return }
             Task {

@@ -121,12 +121,14 @@ public final class LyricTranslator: Sendable {
             let decoded = try JSONDecoder().decode(NetEaseSearchResp.self, from: sData)
             guard let songs = decoded.result?.songs, !songs.isEmpty else { return nil }
 
-            // Pick closest duration match (within +/- 5s preferred)
-            let bestSong = songs.min { a, b in
-                let aDur = Double(a.duration ?? 0) / 1000.0
-                let bDur = Double(b.duration ?? 0) / 1000.0
-                return abs(aDur - duration) < abs(bDur - duration)
-            } ?? songs[0]
+            let match = LyricMatch(title: title, artist: artist, duration: duration)
+            let matches = songs.filter { song in
+                let performer = song.artists?.compactMap { $0.name }.joined(separator: ", ")
+                return match.accepts(song.name, performer, Double(song.duration ?? 0) / 1000)
+            }
+            guard let bestSong = matches.min(by: { a, b in
+                abs(Double(a.duration ?? 0) / 1000 - duration) < abs(Double(b.duration ?? 0) / 1000 - duration)
+            }) else { return nil }
 
             var lyricComp = URLComponents(string: "https://music.163.com/api/song/lyric")!
             lyricComp.queryItems = [
@@ -210,6 +212,8 @@ private struct NetEaseSearchResp: Decodable {
     struct ResultBody: Decodable {
         struct Song: Decodable {
             let id: Int
+            let name: String?
+            let artists: [LyricMatch.Artist]?
             let duration: Int?
         }
         let songs: [Song]?

@@ -282,8 +282,39 @@ public final class AppCoordinator {
         syncSharedStore()
     }
 
+    // A rejected match is independent of instrumental status and saved local files.
+    private func coverOnly(_ track: PlaybackSnapshot) -> Bool {
+        let key = "lf_coverOnly." + track.importKey
+        if let choice = UserDefaults.standard.object(forKey: key) as? Bool { return choice }
+        // Previously reported mismatch. Explicitly enabling matching overrides this default.
+        let base = track.title.components(separatedBy: CharacterSet(charactersIn: "(（")).first
+        return base?.trimmingCharacters(in: .whitespaces) == "麻克與林送夫"
+            && track.artist.uppercased().contains("AMILI")
+    }
+
+    var prefersCoverForTrack: Bool {
+        guard let snapshot else { return false }
+        return coverOnly(snapshot)
+    }
+
+    func setCoverOnly(_ enabled: Bool) {
+        guard let snap = snapshot else { return }
+        UserDefaults.standard.set(enabled, forKey: "lf_coverOnly." + snap.importKey)
+        lyricLoadTask?.cancel()
+        translationTask?.cancel()
+        lyrics = nil
+        candidateLyrics = []
+        activeLineIndex = nil
+        timingChanged()
+        if !enabled {
+            lastLoadedTrackKey = nil
+            handleSnapshot(snap)
+        }
+    }
+
     public func selectCandidateLyric(_ doc: LyricsDocument) {
-        guard !usingImportedLyrics else { return }
+        guard !usingImportedLyrics, !prefersCoverForTrack,
+              candidateLyrics.contains(doc) else { return }
         lyricLoadTask?.cancel()
         translationTask?.cancel()
         lyrics = doc
@@ -305,7 +336,8 @@ public final class AppCoordinator {
             duration: snap.duration
         )
         guard !Task.isCancelled, !usingImportedLyrics, snapshot?.importKey == snap.importKey else { return }
-        candidateLyrics = result
+        guard !coverOnly(snap) else { return }
+        candidateLyrics = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration).filter(result)
     }
 
     var usingImportedLyrics: Bool { lyrics?.id.hasPrefix("local_") == true }
@@ -745,6 +777,12 @@ public final class AppCoordinator {
         let preference = fetchTrackPreference(trackKey: trackKey)
         trackOffsetMs = preference?.offsetMilliseconds ?? 0
         isFavorite = preference?.isFavorite ?? false
+        guard !coverOnly(snap) else {
+            syncSharedStore()
+            pushLiveActivityUpdate(startIfNeeded: false)
+            return
+        }
+        let match = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration)
         if let data = fetchTrackPreference(trackKey: snap.importKey)?.cachedLyricsJSON,
            let document = try? JSONDecoder().decode(LyricsDocument.self, from: data) {
             applyImportedLyrics(document)
@@ -760,7 +798,7 @@ public final class AppCoordinator {
                 return
             }
             if let data = pref.cachedLyricsJSON,
-               let cached = try? JSONDecoder().decode(LyricsDocument.self, from: data) {
+               let cached = try? JSONDecoder().decode(LyricsDocument.self, from: data), match.verified(cached) {
                 guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
                 lyrics = cached
                 tickSync()
@@ -772,14 +810,15 @@ public final class AppCoordinator {
             }
         }
 
-        // 2. Fetch candidates using +/- 2s Duration Matching
-        let candidates = await fetcher.searchCandidates(
+        let results = await fetcher.searchCandidates(
             title: snap.title,
             artist: snap.artist,
             album: snap.album,
             duration: snap.duration
         )
         guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
+        guard snapshot?.importKey == snap.importKey, !coverOnly(snap) else { return }
+        let candidates = match.filter(results)
         candidateLyrics = candidates
         lyrics = candidates.first
         tickSync()

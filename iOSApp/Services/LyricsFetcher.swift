@@ -281,7 +281,7 @@ public final class LyricsFetcher: Sendable {
             let records = try JSONDecoder().decode([LRCLibRecord].self, from: data)
 
             return records.compactMap { record in
-                let recDur = record.duration ?? targetDuration
+                guard let recDur = record.duration, recDur > 0 else { return nil }
                 if let tol = strictDurationTolerance, targetDuration > 0 {
                     guard let d = record.duration, abs(d - targetDuration) <= tol else { return nil }
                 }
@@ -302,7 +302,7 @@ public final class LyricsFetcher: Sendable {
                     }
                 guard !lines.isEmpty else { return nil }
                 return LyricsDocument(
-                    id: "lrclib_\(record.id)",
+                    id: "verified_lrclib_\(record.id)",
                     trackTitle: record.trackName,
                     artist: record.artistName,
                     duration: recDur,
@@ -384,7 +384,10 @@ public final class LyricsFetcher: Sendable {
             let decoded = try JSONDecoder().decode(NetEaseSearchResponse.self, from: sData)
             guard let songs = decoded.result?.songs, !songs.isEmpty else { return [] }
 
-            let topSongs = songs.sorted { a, b in
+            let match = LyricMatch(title: fallbackTitle, artist: fallbackArtist, duration: duration)
+            let topSongs = songs.filter { song in
+                match.accepts(song.name, song.performer, Double(song.duration ?? 0) / 1000)
+            }.sorted { a, b in
                 let aDur = Double(a.duration ?? 0) / 1000.0
                 let bDur = Double(b.duration ?? 0) / 1000.0
                 return abs(aDur - duration) < abs(bDur - duration)
@@ -398,9 +401,9 @@ public final class LyricsFetcher: Sendable {
                 }
                 guard let doc = await fetchNetEaseLyricDoc(
                     songID: song.id,
-                    title: song.name ?? fallbackTitle,
-                    artist: fallbackArtist,
-                    duration: songDur > 0 ? songDur : duration
+                    title: song.name ?? "",
+                    artist: song.performer,
+                    duration: songDur
                 ) else {
                     continue
                 }
@@ -459,7 +462,7 @@ public final class LyricsFetcher: Sendable {
                 ? "NetEase 雙語 (\(Self.formatDuration(duration)))"
                 : "NetEase (\(Self.formatDuration(duration)))"
             return LyricsDocument(
-                id: "netease_\(songID)",
+                id: "verified_netease_\(songID)",
                 trackTitle: title,
                 artist: artist,
                 duration: duration,
@@ -599,6 +602,8 @@ private struct NetEaseSearchResponse: Decodable {
         struct Song: Decodable {
             let id: Int
             let name: String?
+            let artists: [LyricMatch.Artist]?
+            var performer: String { artists?.compactMap { $0.name }.joined(separator: ", ") ?? "" }
             let duration: Int?
         }
         let songs: [Song]?
