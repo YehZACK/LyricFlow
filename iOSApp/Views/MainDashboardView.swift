@@ -123,7 +123,7 @@ private extension View {
 }
 
 private enum DashboardBottomTab: Int, CaseIterable, Identifiable {
-    case teleprompter
+    case home
     case share
     case settings
 
@@ -131,7 +131,7 @@ private enum DashboardBottomTab: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .teleprompter: return "提詞機"
+        case .home: return "主頁"
         case .share: return "分享"
         case .settings: return "設定"
         }
@@ -139,7 +139,7 @@ private enum DashboardBottomTab: Int, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .teleprompter: return "text.justify.left"
+        case .home: return "house"
         case .share: return "square.and.arrow.up"
         case .settings: return "gearshape"
         }
@@ -181,7 +181,7 @@ struct MainDashboardView: View {
 
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @Namespace private var bottomTabNamespace
-    @State private var activeBottomTab: DashboardBottomTab = .teleprompter
+    @State private var activeBottomTab: DashboardBottomTab = .home
 
     @State private var showFullScreen = false
     @State private var didAutoOpenFullScreen = false
@@ -241,14 +241,14 @@ struct MainDashboardView: View {
             .onChange(of: showShareCard) { _, isPresented in
                 if !isPresented {
                     withAnimation(pillAnimation) {
-                        activeBottomTab = .teleprompter
+                        activeBottomTab = .home
                     }
                 }
             }
             .onChange(of: showSettings) { _, isPresented in
                 if !isPresented {
                     withAnimation(pillAnimation) {
-                        activeBottomTab = .teleprompter
+                        activeBottomTab = .home
                     }
                 }
             }
@@ -310,28 +310,40 @@ struct MainDashboardView: View {
                     }
                 }
 
-                // Primary lyric readout (calm, light-weight editorial hierarchy)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineSpacing(3)
-                        .lineLimit(2)
-
-                    if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
-                        Text(translated)
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(.secondary)
+                // Primary lyric readout: fixed height prevents card resizing; tapping opens full-screen teleprompter
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .lineSpacing(3)
                             .lineLimit(2)
-                    } else if let artist = coordinator.snapshot?.artist, !artist.isEmpty {
-                        Text(artist)
-                            .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                            .minimumScaleFactor(0.86)
 
-                DottedPlaybackBar(progress: progress, isPlaying: coordinator.snapshot?.isPlaying == true)
+                        if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
+                            Text(translated)
+                                .font(.system(size: 14, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.88)
+                        } else if let artist = coordinator.snapshot?.artist, !artist.isEmpty {
+                            Text(artist)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 96, alignment: .topLeading)
+
+                    DottedPlaybackBar(progress: progress, isPlaying: coordinator.snapshot?.isPlaying == true)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showFullScreen = true
+                }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("開啟全螢幕提詞機")
 
                 if coordinator.selectedSource == .appleMusic {
                     Divider().overlay(LFDesign.hairline)
@@ -455,11 +467,11 @@ struct MainDashboardView: View {
             withAnimation(pillAnimation) {
                 activeBottomTab = tab
             }
-            let delay: TimeInterval = (tab == .teleprompter || reduceMotion) ? 0.0 : 0.12
+            let delay: TimeInterval = (tab == .home || reduceMotion) ? 0.0 : 0.12
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 switch tab {
-                case .teleprompter:
-                    showFullScreen = true
+                case .home:
+                    break
                 case .share:
                     showShareCard = true
                 case .settings:
