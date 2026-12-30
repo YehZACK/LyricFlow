@@ -261,33 +261,6 @@ struct MainDashboardView: View {
     }
 
     // MARK: - AurisMUSIC header
-    private var brandTile: some View {
-        let tile = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        let coral = Color(red: 1, green: 0.34, blue: 0.38)
-        let ruby = Color(red: 0.87, green: 0.01, blue: 0.21)
-        return ZStack {
-            tile.fill(LinearGradient(colors: [coral, .pink, ruby],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-            tile.fill(LinearGradient(colors: [.white.opacity(0.20), .clear],
-                                     startPoint: .top, endPoint: .center))
-            HStack(alignment: .center, spacing: 2) {
-                Capsule().frame(width: 2.5, height: 8)
-                Capsule().frame(width: 2.5, height: 15)
-                Image(systemName: "music.note")
-                    .font(.system(size: 23, weight: .bold))
-            }
-            .foregroundStyle(.white)
-            .shadow(color: ruby.opacity(0.55), radius: 1, y: 1)
-            tile.strokeBorder(LinearGradient(colors: [.white.opacity(0.70), .white.opacity(0.08),
-                                                     .white.opacity(0.32)],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing),
-                              lineWidth: 1)
-        }
-        .frame(width: 42, height: 42)
-        .shadow(color: ruby.opacity(0.24), radius: 5, y: 3)
-        .accessibilityHidden(true)
-    }
-
     private var headerRow: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
@@ -306,30 +279,20 @@ struct MainDashboardView: View {
 
     private var brandTitle: some View {
         let isPlaying = coordinator.snapshot?.isPlaying == true
-        return HStack(spacing: 9) {
-            brandTile
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("Auris")
-                        .font(.system(size: 23, weight: .bold))
-                        .foregroundStyle(.primary)
-                    Text("MUSIC")
-                        .font(.system(size: 21, weight: .heavy))
-                        .foregroundStyle(colorScheme == .dark
-                            ? Color(red: 1, green: 0.40, blue: 0.49)
-                            : Color(red: 0.77, green: 0.02, blue: 0.20))
-                }
-                .kerning(-0.6)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("AurisMUSIC")
-                HStack(spacing: 6) {
-                    ServiceBrandIcon(source: coordinator.selectedSource, size: 18)
-                    Text(isPlaying ? "\(coordinator.selectedSource.rawValue) 同步中" : "\(coordinator.selectedSource.rawValue) 待命中")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(isPlaying ? LFDesign.accent : .secondary)
-                        .contentTransition(.opacity)
-                        .animation(LFDesign.chipSpring, value: isPlaying)
-                }
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("AurisMUSIC")
+                .font(.system(size: 26, weight: .black, design: .default))
+                .fontWidth(.expanded)
+                .tracking(-1.2)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 6) {
+                ServiceBrandIcon(source: coordinator.selectedSource, size: 18)
+                Text(isPlaying ? "\(coordinator.selectedSource.rawValue) 同步中" : "\(coordinator.selectedSource.rawValue) 待命中")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isPlaying ? LFDesign.accent : .secondary)
+                    .contentTransition(.opacity)
+                    .animation(LFDesign.chipSpring, value: isPlaying)
             }
         }
         .lineLimit(1)

@@ -12,7 +12,9 @@ struct FullScreenLyricsView: View {
     let appScheme: ColorScheme
 
     private var coverLayout: CoverLayout { coordinator.artworkPalette.coverLayout }
-    private var resolvedCoverStyle: CoverStyle { coverLayout.resolved(coverStyle) }
+    private var resolvedCoverStyle: CoverStyle {
+        hasLyrics ? coverLayout.resolved(coverStyle) : .classic
+    }
 
     private func paperColor(_ rgb: CoverLayout.RGB, strength: Double = 1) -> Color {
         Color(red: Double(rgb.red) * strength / 255,
@@ -38,7 +40,11 @@ struct FullScreenLyricsView: View {
     @State private var isUserScrollingLyrics: Bool = false
     @State private var scrollIdleTask: Task<Void, Never>?
     @State private var showQueueSheet: Bool = false
-    @State private var showLyricsMode: Bool = true
+    @State private var prefersLyrics = true
+    private var hasLyrics: Bool {
+        !coordinator.isMarkedInstrumental && coordinator.lyrics?.hasDisplayableLyrics == true
+    }
+    private var showLyricsMode: Bool { prefersLyrics && hasLyrics }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppStorage(CoverStyle.storageKey) private var coverStyle: CoverStyle = .automatic
@@ -49,8 +55,7 @@ struct FullScreenLyricsView: View {
     var body: some View {
         GeometryReader { safeGeo in
             let isLandscape = safeGeo.size.width > safeGeo.size.height
-            // Landscape always shows lyrics, even when rotating from the cover.
-            let displaysLyrics = isLandscape || showLyricsMode
+            let displaysLyrics = isLandscape ? hasLyrics : showLyricsMode
             // Both lyrics and cover player stay fixed dark so light/dark system appearance never washes out the player.
             let scheme: ColorScheme = .dark
 
@@ -189,6 +194,11 @@ struct FullScreenLyricsView: View {
             coordinator.refreshAppleMusicPlaybackModes()
             resetControlsAutoHideTimer()
         }
+        .onChange(of: hasLyrics) { _, available in
+            controlsAutoHideTask?.cancel()
+            showControls = true
+            if available { resetControlsAutoHideTimer() }
+        }
         .onDisappear {
             controlsAutoHideTask?.cancel()
             controlsAutoHideTask = nil
@@ -261,10 +271,11 @@ struct FullScreenLyricsView: View {
     }
 
     private func switchPlayerMode() {
+        guard hasLyrics else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         controlsAutoHideTask?.cancel()
         withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.46, dampingFraction: 0.84)) {
-            showLyricsMode.toggle()
+            prefersLyrics.toggle()
             showControls = true
         }
         if showLyricsMode { resetControlsAutoHideTimer() }
@@ -287,7 +298,7 @@ struct FullScreenLyricsView: View {
 
     private func resetControlsAutoHideTimer() {
         controlsAutoHideTask?.cancel()
-        guard !voiceOver else { return }
+        guard hasLyrics, !voiceOver else { return }
         controlsAutoHideTask = Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
@@ -452,7 +463,7 @@ struct FullScreenLyricsView: View {
         let stageH = max(180, safeSize.height - dockReservedHeight - coverFooterHeight - coverTopY - 14)
         let coverArtSize = coverLayout.fittedSize(
             in: CGSize(width: safeSize.width, height: max(1, stageH - 16)),
-            style: coverStyle
+            style: resolvedCoverStyle
         )
         let seamless = !showLyricsMode && resolvedCoverStyle == .immersive
         let coverCenterX = safeSize.width / 2
@@ -548,6 +559,7 @@ struct FullScreenLyricsView: View {
 
                 Menu {
                     savedCopyMenu
+                    searchLyricsButton
                     Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
                         coordinator.showTranslation.toggle()
                     }
@@ -715,7 +727,7 @@ struct FullScreenLyricsView: View {
                             }
                         }
 
-                    if showControls {
+                    if !hasLyrics || showControls {
                         VStack(spacing: 12) {
                             if let snap = coordinator.snapshot, snap.duration > 0 {
                                 PlaybackProgressBar(
@@ -883,7 +895,7 @@ struct FullScreenLyricsView: View {
     // MARK: - Immersive Scrolling Lyrics Canvas
     private var lyricsScrollCanvas: some View {
         Group {
-            if let doc = coordinator.lyrics, !doc.lines.isEmpty {
+            if hasLyrics, let doc = coordinator.lyrics {
                 let totalOffsetMs = coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
@@ -1041,17 +1053,7 @@ struct FullScreenLyricsView: View {
                     }
                 }
             } else {
-                VStack(spacing: 12) {
-                    Spacer()
-                    Image(systemName: coordinator.isMarkedInstrumental ? "waveform" : "text.alignleft")
-                        .font(.system(size: 32, weight: .light))
-                        .foregroundStyle(Color.primary.opacity(0.45))
-                    Text(coordinator.isMarkedInstrumental ? "純音樂欣賞中" : "尚無可顯示的同步歌詞")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color.primary.opacity(0.65))
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
+                Color.clear.allowsHitTesting(false)
             }
         }
     }
@@ -1302,7 +1304,9 @@ struct FullScreenLyricsView: View {
                         .animation(.spring(response: 0.28, dampingFraction: 0.74), value: isLyricsMode)
                 }
                 .buttonStyle(AppleMusicCircleButtonStyle())
-                .accessibilityLabel(isLyricsMode ? "顯示專輯封面" : "顯示歌詞")
+                .disabled(!hasLyrics)
+                .opacity(hasLyrics ? 1 : 0.42)
+                .accessibilityLabel(!hasLyrics ? "目前無歌詞" : (isLyricsMode ? "顯示專輯封面" : "顯示歌詞"))
                 .frame(maxWidth: .infinity)
 
                 AirPlayRoutePickerView()

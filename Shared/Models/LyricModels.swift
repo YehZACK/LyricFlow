@@ -74,6 +74,13 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
         self.isInstrumental = isInstrumental
     }
 
+    /// Decide from the whole song so intros and instrumental breaks keep the lyric view.
+    var hasDisplayableLyrics: Bool {
+        !isInstrumental && lines.contains { line in
+            !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     public static func instrumental(title: String, artist: String, duration: TimeInterval) -> LyricsDocument {
         LyricsDocument(
             id: "instrumental_\(title)_\(artist)",
