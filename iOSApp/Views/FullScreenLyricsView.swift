@@ -2160,6 +2160,9 @@ struct AppleMusicMarqueeText: View {
                         let offsetX: CGFloat = phase < pauseDuration
                             ? 0
                             : -CGFloat(Self.marqueeProgress((phase - pauseDuration) / max(0.001, scrollDuration)) * distance)
+                        // Only fade the left edge while actually moving; keep it crisp when resting at start.
+                        let leftFadeProgress = min(1.0, max(0.0, Double(abs(offsetX) / 14.0)))
+                        let leftStop = 0.04 * leftFadeProgress
 
                         HStack(spacing: spacing) {
                             Text(text)
@@ -2174,21 +2177,21 @@ struct AppleMusicMarqueeText: View {
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                         .offset(x: offsetX)
-                    }
-                    .frame(width: w, alignment: .leading)
-                    .clipped()
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black, location: 0.03),
-                                .init(color: .black, location: 0.88),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
+                        .frame(width: w, alignment: .leading)
+                        .clipped()
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.black.opacity(1.0 - leftFadeProgress), location: 0.0),
+                                    .init(color: .black, location: leftStop),
+                                    .init(color: .black, location: 0.88),
+                                    .init(color: .clear, location: 1.0)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
                         )
-                    )
+                    }
                 } else {
                     Text(text)
                         .font(font)
