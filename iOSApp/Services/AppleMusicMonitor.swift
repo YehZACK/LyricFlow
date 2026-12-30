@@ -380,7 +380,8 @@ public final class AppleMusicMonitor {
         let expectedPos = snap.currentPosition(offsetMs: 0)
         let drift = abs(posNow - expectedPos)
 
-        if snap.trackID != newID || snap.isPlaying != isPlayingNow || drift > 0.45 {
+        if snap.trackID != newID || snap.title != title || snap.artist != (item.artist ?? "")
+            || snap.isPlaying != isPlayingNow || drift > 0.25 {
             emitSnapshot()
         } else {
             syncPlaybackModes()

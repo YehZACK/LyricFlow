@@ -1,96 +1,84 @@
 import ActivityKit
 import Foundation
 
-/// Manages Dynamic Island, Lock Screen, and CarPlay Live Activities with smart deduplication.
 @MainActor
 public final class LiveActivityManager {
-    private var currentActivity: Activity<LyricActivityAttributes>?
-    private var lastState: LyricActivityAttributes.ContentState?
-    public var onPushTokenReceived: ((String) -> Void)?
+    private typealias LyricsActivity = Activity<LyricActivityAttributes>
+    private typealias State = LyricActivityAttributes.ContentState
+    private var activity: LyricsActivity?
+    private var lastState: State?
+    private var pending: State?
+    private var writer: Task<Void, Never>?
 
     public var isRunning: Bool {
-        if let currentActivity, currentActivity.activityState == .active {
-            return true
+        guard let activity else { return false }
+        return activity.activityState == .active || activity.activityState == .stale
+    }
+
+    public init() {
+        // Reattach after iOS terminates the process while playback continues.
+        activity = LyricsActivity.activities.first {
+            $0.activityState == .active || $0.activityState == .stale
         }
-        return false
+        for other in LyricsActivity.activities where other.id != activity?.id {
+            Task { await other.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 
     public func start(sourceName: String, initialState: LyricActivityAttributes.ContentState) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-
-        for existing in Activity<LyricActivityAttributes>.activities {
-            if existing.id != currentActivity?.id {
-                Task { await existing.end(nil, dismissalPolicy: .immediate) }
-            }
-        }
-
         if isRunning {
-            Task { await update(state: initialState, force: true) }
+            update(state: initialState)
             return
         }
-
+        writer?.cancel()
+        writer = nil
+        pending = nil
         let attributes = LyricActivityAttributes(sourceName: sourceName)
-        let content = ActivityContent(state: initialState, staleDate: Date().addingTimeInterval(3600))
-        do {
-            let activity = try Activity.request(
-                attributes: attributes,
-                content: content,
-                pushType: .token
-            )
-            currentActivity = activity
-            lastState = initialState
-            observePushToken(for: activity)
-        } catch {
-            if let activity = try? Activity.request(attributes: attributes, content: content, pushType: nil) {
-                currentActivity = activity
-                lastState = initialState
-            }
-        }
+        // No push server is configured. Local updates do not require an APNs token.
+        activity = try? LyricsActivity.request(attributes: attributes,
+                                              content: content(initialState), pushType: nil)
+        lastState = activity == nil ? nil : initialState
     }
 
-    public func update(state: LyricActivityAttributes.ContentState, force: Bool = false) async {
-        guard let activity = currentActivity, activity.activityState == .active else { return }
-        if !force, let prev = lastState, isVisuallyIdentical(prev, state) {
-            return
+    private func content(_ state: State) -> ActivityContent<State> {
+        // One timed fallback at the next lyric boundary if the app is suspended.
+        ActivityContent(state: state, staleDate: state.nextLineDate)
+    }
+
+    public func update(state: LyricActivityAttributes.ContentState) {
+        guard let activity, isRunning else { return }
+        if var old = lastState {
+            old.progress = state.progress
+            if let before = old.nextLineDate, let after = state.nextLineDate,
+               abs(before.timeIntervalSince(after)) < 0.20 {
+                old.nextLineDate = after
+            }
+            if old == state && activity.activityState != .stale { return }
         }
         lastState = state
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(3600))
-        await activity.update(content)
-    }
-
-    public func stop() async {
-        lastState = nil
-        for activity in Activity<LyricActivityAttributes>.activities {
-            await activity.end(nil, dismissalPolicy: .immediate)
-        }
-        currentActivity = nil
-    }
-
-    private func isVisuallyIdentical(
-        _ a: LyricActivityAttributes.ContentState,
-        _ b: LyricActivityAttributes.ContentState
-    ) -> Bool {
-        a.trackTitle == b.trackTitle &&
-        a.artist == b.artist &&
-        a.previousLine == b.previousLine &&
-        a.currentLine == b.currentLine &&
-        a.translatedLine == b.translatedLine &&
-        a.nextLine == b.nextLine &&
-        a.isPlaying == b.isPlaying &&
-        a.islandWidthMode == b.islandWidthMode &&
-        a.islandFontSize == b.islandFontSize &&
-        a.useArtworkColor == b.useArtworkColor &&
-        a.showIslandTranslation == b.showIslandTranslation &&
-        a.showLockTranslation == b.showLockTranslation &&
-        a.tintHex == b.tintHex
-    }
-
-    private func observePushToken(for activity: Activity<LyricActivityAttributes>) {
-        Task { [weak self] in
-            for await tokenData in activity.pushTokenUpdates {
-                let hex = tokenData.map { String(format: "%02x", $0) }.joined()
-                self?.onPushTokenReceived?(hex)
+        pending = state
+        // Keep one writer and coalesce superseded seeks/settings while awaiting ActivityKit.
+        guard writer == nil else { return }
+        writer = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled, self.activity?.id == activity.id, let next = self.pending {
+                self.pending = nil
+                await activity.update(self.content(next))
             }
+            if self.activity?.id == activity.id { self.writer = nil }
+        }
+    }
+
+    public func stop() {
+        writer?.cancel()
+        writer = nil
+        pending = nil
+        lastState = nil
+        let previous = activity
+        activity = nil
+        if let previous {
+            Task { await previous.end(nil, dismissalPolicy: .immediate) }
         }
     }
 }

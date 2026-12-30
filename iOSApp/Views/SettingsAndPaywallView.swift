@@ -6,7 +6,7 @@ struct SettingsAndPaywallView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3"
     }()
 
     var body: some View {
@@ -710,87 +710,59 @@ private struct DynamicIslandSettingsView: View {
     var body: some View {
         @Bindable var coord = coordinator
         let accent: Color = coordinator.islandUseArtworkColor ? coordinator.artworkPalette.accent : Color(red: 0.94, green: 0.25, blue: 0.46)
-        let previewPrev = "And I regret I didn't tell you"
-        let previewPrevTr = "我後悔沒告訴你。"
-        let previewCur = coordinator.currentDisplayLineText
-        let previewTr = coordinator.currentDisplayTranslationText
-        let previewNext = "You made up your mind"
+        let index = coordinator.activeLineIndex ?? -1
+        let lines = coordinator.lyrics?.lines ?? []
+        let previous = lines.indices.contains(index - 1) ? lines[index - 1] : nil
+        let line = lines.indices.contains(index) ? lines[index] : nil
+        let next = lines.indices.contains(index + 1) ? lines[index + 1] : nil
+        let text = line?.text ?? "跟著音樂，讓每一句歌詞輕輕滑過"
+        let layout = IslandMarquee(text: text, widthMode: coordinator.islandWidthMode,
+                                    fontMode: coordinator.islandFontSize)
+        let translated = coordinator.lockScreenShowTranslation
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
-                // Live Dynamic Island Pill Preview (text-only, NO album art!)
-                HStack(spacing: 10) {
-                    Text(previewCur)
-                        .font(.system(size: previewCompactFont, weight: .semibold))
-                        .foregroundStyle(coordinator.islandUseArtworkColor ? accent : .white)
-                        .lineLimit(1)
-                        .frame(width: coordinator.islandWidthMode == "max" ? 210 : 140, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Color.black, in: Capsule())
-                        .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
-
-                    Circle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 36, height: 36)
-                        .overlay(
-                            Image(systemName: "music.note")
-                                .font(.system(size: 13))
-                                .foregroundStyle(.white.opacity(0.45))
-                        )
-                        .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                    let position = coordinator.snapshot?.currentPosition(
+                        at: timeline.date,
+                        offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
+                    ) ?? 0
+                    let elapsed = line.map { position - $0.startTime }
+                        ?? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6)
+                    let duration = line.map { $0.endTime - $0.startTime } ?? 6
+                    let step = layout.step(elapsed: elapsed, duration: duration)
+                    let page = layout.page(step)
+                    HStack(spacing: 0) {
+                        IslandSegment(text: page.leading, layout: layout, color: coordinator.islandUseArtworkColor ? accent : .white)
+                            .frame(width: layout.width)
+                        Color.clear.frame(width: 98, height: 18)
+                        if layout.wide {
+                            IslandSegment(text: page.trailing, layout: layout, color: coordinator.islandUseArtworkColor ? accent : .white)
+                                .frame(width: layout.width)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.35), value: step)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(.black, in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(maxWidth: .infinity)
                 .padding(.top, 4)
 
-                // Live Lock Screen Gradient Card Preview
-                ZStack(alignment: .bottomTrailing) {
-                    LinearGradient(
-                        colors: coordinator.islandUseArtworkColor
-                            ? [accent.opacity(0.75), accent.opacity(0.35), Color(red: 0.22, green: 0.14, blue: 0.34)]
-                            : [Color(red: 0.20, green: 0.20, blue: 0.24), Color(red: 0.10, green: 0.10, blue: 0.12)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    VStack(spacing: 4) {
-                        Text(previewPrev)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .lineLimit(1)
-                        if coordinator.lockScreenShowTranslation {
-                            Text(previewPrevTr)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(0.45))
-                                .lineLimit(1)
-                        }
-                        Text(previewCur)
-                            .font(.system(size: previewLockFont, weight: .bold))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .padding(.top, 2)
-                        if coordinator.lockScreenShowTranslation, !previewTr.isEmpty {
-                            Text(previewTr)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.88))
-                                .lineLimit(1)
-                        }
-                        Text(previewNext)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.50))
-                            .lineLimit(1)
-                            .padding(.top, 2)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 20)
-                    .padding(.horizontal, 16)
-
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .padding(14)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                LockLyricCard(
+                    previous: previous?.text,
+                    previousTranslation: translated ? previous?.translatedText : nil,
+                    current: text,
+                    translation: translated ? line?.translatedText : nil,
+                    next: next?.text,
+                    fontSize: previewLockFont,
+                    tint: coordinator.islandUseArtworkColor ? accent : nil
+                )
+                .background(
+                    LinearGradient(colors: [accent.opacity(0.38), .clear], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+                )
 
                 // Master Toggle
                 VStack(spacing: 0) {
@@ -847,7 +819,7 @@ private struct DynamicIslandSettingsView: View {
 
                     VStack(spacing: 0) {
                         HStack {
-                            Text("獨立動態島寬度")
+                            Text("歌詞顯示長度")
                                 .font(.system(size: 16))
                                 .foregroundStyle(.white)
                             Spacer()
@@ -893,7 +865,7 @@ private struct DynamicIslandSettingsView: View {
                         Divider().overlay(Color.white.opacity(0.08))
 
                         Toggle(isOn: $coord.islandShowTranslation) {
-                            Text("動態島顯示翻譯")
+                            Text("展開動態島時顯示翻譯")
                                 .font(.system(size: 16))
                                 .foregroundStyle(.white)
                         }
@@ -904,7 +876,7 @@ private struct DynamicIslandSettingsView: View {
                     .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 }
 
-                Text("動態島左側採純文字顯示（不放專輯封面），方便與 Apple Music 原生封面圓圈並排；上方預覽會即時套用你的寬度、字體與配色設定。")
+                Text("標準模式在鏡頭左側顯示歌詞，最長模式會延伸至右側。長句會分段滑入。實際寬度、動畫和背景更新頻率由 iOS 決定。")
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.45))
                     .padding(.horizontal, 10)
@@ -918,14 +890,6 @@ private struct DynamicIslandSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.black, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
-    }
-
-    private var previewCompactFont: CGFloat {
-        switch coordinator.islandFontSize {
-        case "small": return 11
-        case "large": return 14
-        default: return 12.5
-        }
     }
 
     private var previewLockFont: CGFloat {

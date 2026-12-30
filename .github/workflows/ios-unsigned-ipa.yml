@@ -14,7 +14,14 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          # Prefer a stable Xcode 26 SDK for the Lock Screen Liquid Glass material.
+          # Keep the existing runner default if only the compatibility SDK is installed.
+          for app in /Applications/Xcode_26*.app; do
+            if [[ "$app" =~ /Xcode_26(\.[0-9]+)*\.app$ ]] && [[ -d "$app" ]]; then
+              selected="$app"
+            fi
+          done
+          sudo xcode-select -s "${selected:-/Applications/Xcode.app}/Contents/Developer"
           xcodebuild -version
 
       - name: Install XcodeGen

@@ -14,7 +14,7 @@ public final class AppCoordinator {
     public var candidateLyrics: [LyricsDocument] = []
     public var activeLineIndex: Int?
     public var showTranslation: Bool = true
-    /// Enabled by default: automatically appears on Lock Screen when music plays & dismisses 60s after pause.
+    /// Opt-in Live Activity with user-configurable pause timeout.
     public var liveActivityEnabled: Bool = UserDefaults.standard.bool(forKey: "lf_liveActivityEnabled") {
         didSet { UserDefaults.standard.set(liveActivityEnabled, forKey: "lf_liveActivityEnabled") }
     }
@@ -43,13 +43,13 @@ public final class AppCoordinator {
     public var currentRoute: AudioRouteProfile
     public var trackOffsetMs: Double = 0
     public var globalOffsetMs: Double = UserDefaults.standard.double(forKey: "lf_globalOffsetMs") {
-        didSet { UserDefaults.standard.set(globalOffsetMs, forKey: "lf_globalOffsetMs"); syncSharedStore() }
+        didSet { UserDefaults.standard.set(globalOffsetMs, forKey: "lf_globalOffsetMs"); timingChanged() }
     }
     public var separateCarPlayOffset: Bool = UserDefaults.standard.bool(forKey: "lf_separateCarPlayOffset") {
-        didSet { UserDefaults.standard.set(separateCarPlayOffset, forKey: "lf_separateCarPlayOffset"); syncSharedStore() }
+        didSet { UserDefaults.standard.set(separateCarPlayOffset, forKey: "lf_separateCarPlayOffset"); timingChanged() }
     }
     public var carPlayOffsetMs: Double = UserDefaults.standard.double(forKey: "lf_carPlayOffsetMs") {
-        didSet { UserDefaults.standard.set(carPlayOffsetMs, forKey: "lf_carPlayOffsetMs"); syncSharedStore() }
+        didSet { UserDefaults.standard.set(carPlayOffsetMs, forKey: "lf_carPlayOffsetMs"); timingChanged() }
     }
     public var disableWordByWord: Bool = UserDefaults.standard.bool(forKey: "lf_disableWordByWord") {
         didSet { UserDefaults.standard.set(disableWordByWord, forKey: "lf_disableWordByWord") }
@@ -84,8 +84,41 @@ public final class AppCoordinator {
 
     /// Zero artificial lead-time so lyrics match the exact audio timestamp (no early jump, no delay).
     private let defaultLeadOffsetMs: Double = 0
-    /// Auto-dismiss Lock Screen Live Activity after 60 seconds of pause/stop.
-    private let pauseDismissDelaySeconds: UInt64 = 60
+    @ObservationIgnored private var backgroundSync: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var backgroundDeadline: Task<Void, Never>?
+    @ObservationIgnored private var marquee: IslandMarquee?
+    @ObservationIgnored private var lastStep = 0
+
+    /// Finish the current playback synchronization during the finite background
+    /// grace period. Never restart the task until another foreground session.
+    public func handleScenePhase(_ phase: ScenePhase) {
+        guard liveActivityEnabled else { return }
+        if phase == .active {
+            finishBackgroundSync()
+            if selectedSource == .appleMusic { appleMusic.emitSnapshot() }
+            tickSync()
+            pushLiveActivityUpdate(startIfNeeded: true)
+        } else if phase == .background, snapshot?.isPlaying == true, backgroundSync == .invalid {
+            backgroundSync = UIApplication.shared.beginBackgroundTask(withName: "Finish lyric sync") { [weak self] in
+                Task { @MainActor in self?.finishBackgroundSync() }
+            }
+            tickSync()
+            pushLiveActivityUpdate(startIfNeeded: false)
+            guard backgroundSync != .invalid else { return }
+            backgroundDeadline = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 25_000_000_000)
+                if !Task.isCancelled { self?.finishBackgroundSync() }
+            }
+        }
+    }
+
+    private func finishBackgroundSync() {
+        backgroundDeadline?.cancel()
+        backgroundDeadline = nil
+        guard backgroundSync != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundSync)
+        backgroundSync = .invalid
+    }
 
     private var modelContext: ModelContext?
     private var tickTask: Task<Void, Never>?
@@ -166,7 +199,13 @@ public final class AppCoordinator {
             statusMessage = "準備辨識歌曲..."
         }
         syncSharedStore()
-        Task { await liveActivity.stop() }
+        stopLiveLyrics()
+    }
+
+    private func stopLiveLyrics() {
+        finishBackgroundSync()
+        marquee = nil
+        liveActivity.stop()
     }
 
     public func toggleLiveActivity(_ enabled: Bool) {
@@ -177,7 +216,7 @@ public final class AppCoordinator {
             }
         } else {
             cancelPauseDismissTimer()
-            Task { await liveActivity.stop() }
+            stopLiveLyrics()
         }
     }
 
@@ -215,12 +254,18 @@ public final class AppCoordinator {
     public func updateRouteOffset(_ ms: Double) {
         currentRoute.offsetMilliseconds = ms
         syncClock.saveRouteProfile(currentRoute)
-        syncSharedStore()
+        timingChanged()
     }
 
     public func updateTrackOffset(_ ms: Double) {
         trackOffsetMs = ms
         saveCurrentTrackPreference()
+        timingChanged()
+    }
+
+    private func timingChanged() {
+        syncActiveLine()
+        pushLiveActivityUpdate(startIfNeeded: false)
         syncSharedStore()
     }
 
@@ -234,10 +279,12 @@ public final class AppCoordinator {
     }
 
     public func selectCandidateLyric(_ doc: LyricsDocument) {
+        translationTask?.cancel()
         lyrics = doc
+        activeLineIndex = nil
         isMarkedInstrumental = doc.isInstrumental
         saveCurrentTrackPreference(lockedID: doc.id, cachedDoc: doc)
-        syncSharedStore()
+        timingChanged()
         if let key = lastLoadedTrackKey {
             triggerTranslationIfNeeded(for: doc, trackKey: key)
         }
@@ -350,8 +397,9 @@ public final class AppCoordinator {
         guard let urlString, let url = URL(string: urlString) else { return }
         Task {
             if let (data, _) = try? await URLSession.shared.data(from: url),
-               let img = UIImage(data: data) {
+               let img = UIImage(data: data), self.snapshot?.artworkURLString == urlString {
                 self.applyArtwork(img)
+                self.pushLiveActivityUpdate(startIfNeeded: false)
             }
         }
     }
@@ -413,7 +461,7 @@ public final class AppCoordinator {
             Task { @MainActor in
                 guard let self else { return }
                 self.currentRoute = self.syncClock.currentAudioRoute()
-                self.syncSharedStore()
+                self.timingChanged()
             }
         }
     }
@@ -422,6 +470,7 @@ public final class AppCoordinator {
         if let snap = newSnapshot, snap.source != selectedSource {
             return
         }
+        let hadSnapshot = snapshot != nil
         snapshot = newSnapshot
         guard let snap = newSnapshot else {
             lyrics = nil
@@ -429,6 +478,11 @@ public final class AppCoordinator {
             activeLineIndex = nil
             lastLoadedTrackKey = nil
             statusMessage = "目前沒有正在播放的音樂"
+            if hadSnapshot || liveActivity.isRunning {
+                marquee = nil
+                liveActivity.update(state: .init(trackTitle: "", artist: "",
+                                                 currentLine: statusMessage, isPlaying: false))
+            }
             schedulePauseDismissIfNeeded()
             syncSharedStore()
             return
@@ -464,7 +518,9 @@ public final class AppCoordinator {
             }
         }
 
-        // Auto-show on Lock Screen while playing; auto-dismiss 60s after pausing/stopping
+        // Apply seeks and pauses before publishing the new snapshot.
+        syncActiveLine()
+        // Auto-show while playing and honor the configured pause timeout.
         if snap.isPlaying {
             cancelPauseDismissTimer()
             if liveActivityEnabled {
@@ -491,7 +547,7 @@ public final class AppCoordinator {
             try? await Task.sleep(nanoseconds: waitSec * 1_000_000_000)
             guard !Task.isCancelled else { return }
             if self.snapshot?.isPlaying != true {
-                await self.liveActivity.stop()
+                self.stopLiveLyrics()
             }
             self.pauseDismissTask = nil
         }
@@ -512,9 +568,7 @@ public final class AppCoordinator {
             if pref.isInstrumental {
                 lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
                 syncSharedStore()
-                if liveActivityEnabled && snap.isPlaying {
-                    pushLiveActivityUpdate(startIfNeeded: true)
-                }
+                pushLiveActivityUpdate(startIfNeeded: true)
                 return
             }
             if let data = pref.cachedLyricsJSON,
@@ -523,9 +577,7 @@ public final class AppCoordinator {
                 lyrics = cached
                 tickSync()
                 syncSharedStore()
-                if liveActivityEnabled && snap.isPlaying {
-                    pushLiveActivityUpdate(startIfNeeded: true)
-                }
+                pushLiveActivityUpdate(startIfNeeded: true)
                 // Backfill translation if previously cached without translation!
                 triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
                 return
@@ -547,16 +599,15 @@ public final class AppCoordinator {
         lyrics = candidates.first
         tickSync()
         syncSharedStore()
-        if liveActivityEnabled && snap.isPlaying {
-            pushLiveActivityUpdate(startIfNeeded: true)
-        }
+        pushLiveActivityUpdate(startIfNeeded: true)
         if let first = candidates.first {
             triggerTranslationIfNeeded(for: first, trackKey: trackKey)
         }
     }
 
     private func triggerTranslationIfNeeded(for doc: LyricsDocument, trackKey: String) {
-        guard showTranslation, translator.needsTranslation(doc) else { return }
+        guard showTranslation || (liveActivityEnabled && (lockScreenShowTranslation || islandShowTranslation)),
+              translator.needsTranslation(doc) else { return }
         translationTask?.cancel()
         translationTask = Task {
             let translated = await translator.translateToTraditionalChinese(doc)
@@ -564,9 +615,7 @@ public final class AppCoordinator {
             self.lyrics = translated
             self.saveCurrentTrackPreference(cachedDoc: translated)
             self.syncSharedStore()
-            if self.liveActivityEnabled && self.snapshot?.isPlaying == true {
-                self.pushLiveActivityUpdate(startIfNeeded: true)
-            }
+            self.pushLiveActivityUpdate(startIfNeeded: true)
         }
     }
 
@@ -588,6 +637,10 @@ public final class AppCoordinator {
                 appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: snapshot)
             }
         }
+        syncActiveLine()
+    }
+
+    private func syncActiveLine() {
         guard let snap = snapshot, let doc = lyrics, !doc.lines.isEmpty else { return }
         let newIndex = syncClock.activeLineIndex(
             in: doc,
@@ -600,9 +653,15 @@ public final class AppCoordinator {
             if pipController.isActive, let text = currentLineText {
                 pipController.updateLyric(primaryText: text, secondaryText: currentTranslatedText)
             }
-            if liveActivityEnabled && snap.isPlaying {
-                pushLiveActivityUpdate(startIfNeeded: true)
+            if liveActivityEnabled {
+                pushLiveActivityUpdate(startIfNeeded: snap.isPlaying)
             }
+        } else if liveActivityEnabled, snap.isPlaying, let marquee, marquee.pageCount > 1,
+                  let index = newIndex, doc.lines.indices.contains(index) {
+            let position = snap.currentPosition(offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs)
+            let line = doc.lines[index]
+            let step = marquee.step(elapsed: position - line.startTime, duration: line.endTime - line.startTime)
+            if step != lastStep { pushLiveActivityUpdate(startIfNeeded: false) }
         }
     }
 
@@ -624,23 +683,64 @@ public final class AppCoordinator {
         let pos = snap.currentPosition(offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs)
         let progress = snap.duration > 0 ? min(1, max(0, pos / snap.duration)) : 0
 
-        let state = LyricActivityAttributes.ContentState(
-            trackTitle: snap.title,
-            artist: snap.artist,
-            previousLine: prevLineObj?.text,
-            previousTranslatedLine: showTranslation ? prevLineObj?.translatedText : nil,
-            currentLine: current,
-            translatedLine: currentTranslatedText,
-            nextLine: nextLineObj?.text,
-            nextTranslatedLine: showTranslation ? nextLineObj?.translatedText : nil,
+        let line = activeLineIndex.flatMap { index -> LyricLine? in
+            guard let lines = lyrics?.lines, lines.indices.contains(index) else { return nil }
+            return lines[index]
+        }
+        // Keep the combined ActivityKit attributes + state below the 4 KB limit.
+        func clipped(_ value: String?, bytes: Int = 320) -> String? {
+            guard let value else { return nil }
+            var result = ""
+            var budget = bytes
+            for glyph in value {
+                // Reserve room for JSON escaping, including control characters.
+                let count = glyph.unicodeScalars.reduce(0) { sum, scalar in
+                    switch scalar.value {
+                    case 0...31: return sum + 6
+                    case 34, 47, 92: return sum + 2
+                    default: return sum + scalar.utf8.count
+                    }
+                }
+                guard count <= budget else { break }
+                result.append(glyph)
+                budget -= count
+            }
+            return result
+        }
+        let text = clipped(current, bytes: 480) ?? ""
+        let layout = IslandMarquee(text: text, widthMode: islandWidthMode, fontMode: islandFontSize)
+        marquee = layout
+        lastStep = line.map { layout.step(elapsed: pos - $0.startTime, duration: $0.endTime - $0.startTime) } ?? 0
+        let includeTranslation = lockScreenShowTranslation || islandShowTranslation
+        var state = LyricActivityAttributes.ContentState(
+            trackTitle: clipped(snap.title, bytes: 128) ?? "",
+            artist: clipped(snap.artist, bytes: 96) ?? "",
+            previousLine: clipped(prevLineObj?.text),
+            previousTranslatedLine: lockScreenShowTranslation ? clipped(prevLineObj?.translatedText) : nil,
+            currentLine: text,
+            translatedLine: includeTranslation ? clipped(line?.translatedText) : nil,
+            nextLine: clipped(nextLineObj?.text),
+            nextTranslatedLine: includeTranslation ? clipped(nextLineObj?.translatedText) : nil,
             isPlaying: snap.isPlaying,
-            progress: progress
+            progress: progress,
+            islandWidthMode: islandWidthMode,
+            islandFontSize: islandFontSize,
+            useArtworkColor: islandUseArtworkColor,
+            showIslandTranslation: islandShowTranslation,
+            showLockTranslation: lockScreenShowTranslation,
+            tintHex: islandUseArtworkColor ? currentArtworkTintHex : nil
         )
+        state.lineIndex = activeLineIndex
+        state.marqueeStep = lastStep
+        if snap.isPlaying, let next = nextLineObj, next.startTime > pos {
+            let offset = trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs
+            state.nextLineDate = snap.trackStartDate.addingTimeInterval(next.startTime - offset / 1000)
+        }
 
-        if startIfNeeded && !liveActivity.isRunning {
+        if startIfNeeded && snap.isPlaying && !liveActivity.isRunning {
             liveActivity.start(sourceName: snap.source.rawValue, initialState: state)
         } else {
-            Task { await liveActivity.update(state: state) }
+            liveActivity.update(state: state)
         }
     }
 
@@ -681,27 +781,9 @@ public final class AppCoordinator {
     }
 
     public var currentArtworkTintHex: String? {
-        palettePrimaryHex()
-    }
-
-    private func palettePrimaryHex() -> String? {
         let ui = UIColor(artworkPalette.accent)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
         return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
-    }
-
-    public var currentDisplayLineText: String {
-        if let idx = activeLineIndex, let lines = lyrics?.lines, lines.indices.contains(idx) {
-            return lines[idx].text
-        }
-        return "Now, I can't keep you from loving him"
-    }
-
-    public var currentDisplayTranslationText: String {
-        if let idx = activeLineIndex, let lines = lyrics?.lines, lines.indices.contains(idx) {
-            return lines[idx].translatedText ?? ""
-        }
-        return "現在，我無法阻止你愛他。"
     }
 }

@@ -5,73 +5,24 @@ import WidgetKit
 struct LyricLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LyricActivityAttributes.self) { context in
-            // Lock Screen Banner (gradient card, pure lyrics, no album art)
-            let state = context.state
-            let accent = colorFromHex(state.tintHex)
-            ZStack {
-                if let accent, state.useArtworkColor {
-                    LinearGradient(
-                        colors: [accent.opacity(0.68), accent.opacity(0.28), Color(red: 0.09, green: 0.09, blue: 0.12)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                } else {
-                    LinearGradient(
-                        colors: [Color(red: 0.16, green: 0.16, blue: 0.19), Color(red: 0.08, green: 0.08, blue: 0.10)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                }
-
-                VStack(spacing: 3) {
-                    if let prev = state.previousLine, !prev.isEmpty {
-                        Text(prev)
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .lineLimit(1)
-                    }
-                    if state.showLockTranslation, let prevTr = state.previousTranslatedLine, !prevTr.isEmpty {
-                        Text(prevTr)
-                            .font(.system(size: 11, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.35))
-                            .lineLimit(1)
-                    }
-
-                    Text(state.currentLine)
-                        .font(.system(size: lockFontSize(state.islandFontSize), weight: .bold))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .padding(.top, 2)
-
-                    if state.showLockTranslation, let tr = state.translatedLine, !tr.isEmpty {
-                        Text(tr)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.86))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(1)
-                    }
-
-                    if let next = state.nextLine, !next.isEmpty {
-                        Text(next)
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .lineLimit(1)
-                            .padding(.top, 2)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-            }
-            .activityBackgroundTint(.black)
+            let state = context.state.displayed(isStale: context.isStale)
+            LockLyricCard(
+                previous: state.previousLine,
+                previousTranslation: state.showLockTranslation ? state.previousTranslatedLine : nil,
+                current: state.currentLine,
+                translation: state.showLockTranslation ? state.translatedLine : nil,
+                next: state.nextLine,
+                fontSize: lockFontSize(state.islandFontSize),
+                tint: state.useArtworkColor ? colorFromHex(state.tintHex) : nil
+            )
+            .activityBackgroundTint(.clear)
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            let state = context.state
-            let accent = colorFromHex(state.tintHex)
-            let textColor: Color = (state.useArtworkColor && accent != nil) ? accent!.opacity(0.95) : .white
-            let compactFont = compactFontSize(state.islandFontSize)
-            let maxWidth: CGFloat = (state.islandWidthMode == "max") ? 190 : 118
+            let state = context.state.displayed(isStale: context.isStale)
+            let textColor: Color = state.useArtworkColor ? (colorFromHex(state.tintHex) ?? .white) : .white
+            let layout = IslandMarquee(text: state.currentLine, widthMode: state.islandWidthMode,
+                                        fontMode: state.islandFontSize)
+            let page = layout.page(state.marqueeStep ?? 0)
 
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.center) {
@@ -100,43 +51,24 @@ struct LyricLiveActivityWidget: Widget {
                     }
                     .padding(.horizontal, 8)
                 }
-                DynamicIslandExpandedRegion(.bottom) {
+            } compactLeading: {
+                IslandSegment(text: page.leading, layout: layout, color: textColor)
+                    .accessibilityLabel(Text(verbatim: state.currentLine))
+            } compactTrailing: {
+                if layout.wide && !page.trailing.isEmpty {
+                    IslandSegment(text: page.trailing, layout: layout, color: textColor)
+                        .accessibilityHidden(true)
+                } else {
                     EmptyView()
                 }
-            } compactLeading: {
-                // Pure text-only lyric pill (NO album artwork!)
-                Text(state.currentLine)
-                    .font(.system(size: compactFont, weight: .semibold))
-                    .foregroundStyle(textColor)
-                    .lineLimit(1)
-                    .frame(maxWidth: maxWidth, alignment: .leading)
-                    .padding(.leading, 4)
-            } compactTrailing: {
-                if state.isPlaying {
-                    Circle()
-                        .fill(textColor.opacity(0.75))
-                        .frame(width: 5, height: 5)
-                        .padding(.trailing, 4)
-                } else {
-                    Text("暫停")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .padding(.trailing, 4)
-                }
             } minimal: {
-                // Minimal text glyph only (no album art)
-                Image(systemName: "text.quote")
+                Text(verbatim: String(page.leading.prefix(2)))
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(textColor)
+                    .accessibilityLabel(Text(verbatim: state.currentLine))
             }
-        }
-    }
-
-    private func compactFontSize(_ mode: String) -> CGFloat {
-        switch mode {
-        case "small": return 11
-        case "large": return 14
-        default: return 12.5
         }
     }
 

@@ -22,6 +22,27 @@ public struct LyricActivityAttributes: ActivityAttributes {
         public var showIslandTranslation: Bool
         public var showLockTranslation: Bool
         public var tintHex: String?
+        // Optional so existing activities can still decode after an upgrade.
+        public var lineIndex: Int?
+        public var marqueeStep: Int?
+        public var nextLineDate: Date?
+
+        /// ActivityKit can redraw once at the stale boundary even when the
+        /// process is suspended. Never advance a paused snapshot.
+        public func displayed(isStale: Bool) -> Self {
+            guard isStale, isPlaying, nextLineDate != nil, let nextLine else { return self }
+            var copy = self
+            copy.previousLine = currentLine
+            copy.previousTranslatedLine = translatedLine
+            copy.currentLine = nextLine
+            copy.translatedLine = nextTranslatedLine
+            copy.nextLine = nil
+            copy.nextTranslatedLine = nil
+            copy.nextLineDate = nil
+            copy.lineIndex = (lineIndex ?? -1) + 1
+            copy.marqueeStep = 0
+            return copy
+        }
 
         public init(
             trackTitle: String,
