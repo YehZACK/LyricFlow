@@ -213,6 +213,13 @@ struct FullScreenLyricsView: View {
                 }
             }
         }
+        .alert("Spotify 播放控制", isPresented: Binding(
+            get: { coordinator.seekError != nil }, set: { if !$0 { coordinator.seekError = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(coordinator.seekError ?? "")
+        }
         .alert("本機歌詞", isPresented: Binding(
             get: { importMessage != nil }, set: { if !$0 { importMessage = nil } }
         )) {
@@ -473,11 +480,15 @@ struct FullScreenLyricsView: View {
         let coverTopY: CGFloat = 21 + 8           // grabber(21) + coverStage top pad(8)
         let coverFooterHeight: CGFloat = 64       // title/artist/ellipsis(52) + bottom pad(12)
         let stageH = max(180, safeSize.height - dockReservedHeight - coverFooterHeight - coverTopY - 14)
-        let coverArtSize = max(180, min(safeSize.width - 52, stageH - 16))
+        let coverArtSize = coverLayout.fittedSize(
+            in: CGSize(width: safeSize.width, height: max(1, stageH - 16)),
+            style: coverStyle
+        )
+        let seamless = !showLyricsMode && resolvedCoverStyle == .immersive
         let coverCenterX = safeSize.width / 2
         let coverCenterY = coverTopY + stageH / 2
 
-        let targetSize = showLyricsMode ? headerThumbSize : coverArtSize
+        let targetSize = showLyricsMode ? CGSize(width: headerThumbSize, height: headerThumbSize) : coverArtSize
         let targetX = showLyricsMode ? headerThumbX : coverCenterX
         let targetY = showLyricsMode ? headerRowY : coverCenterY
         let targetScale: CGFloat = (!showLyricsMode && !reduceMotion && !isPlaying) ? 0.84 : 1.0
@@ -494,14 +505,23 @@ struct FullScreenLyricsView: View {
                 if let image = coordinator.artworkImage {
                     Image(uiImage: image)
                         .resizable()
-                        .aspectRatio(contentMode: .fill)
+                        .aspectRatio(contentMode: showLyricsMode ? .fill : .fit)
                 } else {
                     placeholderArtwork
                 }
             }
-            .frame(width: targetSize, height: targetSize)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .shadow(color: .black.opacity(targetShadowOpacity), radius: targetShadowRadius, x: 0, y: targetShadowY)
+            .frame(width: targetSize.width, height: targetSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: seamless ? 0 : 12, style: .continuous))
+            .mask {
+                // Feather only the outer paper margin; preserve titles and subject.
+                if seamless && coverLayout.edge != nil {
+                    LinearGradient(stops: edgeStops, startPoint: .top, endPoint: .bottom)
+                        .mask(LinearGradient(stops: edgeStops, startPoint: .leading, endPoint: .trailing))
+                } else {
+                    Color.white
+                }
+            }
+            .shadow(color: .black.opacity(seamless ? 0 : targetShadowOpacity), radius: targetShadowRadius, x: 0, y: targetShadowY)
             .scaleEffect(targetScale)
         }
         .buttonStyle(.plain)
@@ -876,6 +896,19 @@ struct FullScreenLyricsView: View {
                 size: size,
                 moving: moving
             )
+            if !displaysLyrics && resolvedCoverStyle == .immersive {
+                if let edge = coverLayout.edge {
+                    paperColor(edge)
+                }
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .clear, location: 0.40),
+                    .init(color: playerBase, location: 0.61),
+                    .init(color: .black.opacity(0.75), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.clear, .black.opacity(0.42), .black.opacity(0.60)],
+                               startPoint: UnitPoint(x: 0.5, y: 0.37), endPoint: .bottom)
+            }
         }
     }
 

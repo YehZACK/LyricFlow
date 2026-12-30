@@ -24,6 +24,12 @@ public final class AppCoordinator {
     public var liveActivityAutoCloseSeconds: Int = UserDefaults.standard.integer(forKey: "lf_liveAutoCloseSec") {
         didSet { UserDefaults.standard.set(liveActivityAutoCloseSeconds, forKey: "lf_liveAutoCloseSec") }
     }
+    public var lockGlassCompatibility = UserDefaults.standard.bool(forKey: "lf_lockGlassCompatibility") {
+        didSet {
+            UserDefaults.standard.set(lockGlassCompatibility, forKey: "lf_lockGlassCompatibility")
+            pushLiveActivityUpdate(startIfNeeded: false)
+        }
+    }
     public var lockScreenOnly: Bool = UserDefaults.standard.bool(forKey: "lf_lockScreenOnly") {
         didSet {
             UserDefaults.standard.set(lockScreenOnly, forKey: "lf_lockScreenOnly")
@@ -191,6 +197,7 @@ public final class AppCoordinator {
         isMarkedInstrumental = false
         isFavorite = false
         trackCredits = nil
+        seekError = nil
         audioFormat = nil
         upNextTrack = nil
         upNextQueue = []
@@ -306,9 +313,7 @@ public final class AppCoordinator {
             title: title,
             artist: artist,
             album: snap.album,
-            duration: snap.duration,
-            spotifyTrackID: snap.source == .spotify ? snap.trackID : nil,
-            spotifyAccessToken: snap.source == .spotify ? spotify.currentAccessToken : nil
+            duration: snap.duration
         )
         guard !Task.isCancelled, !usingImportedLyrics, snapshot?.importKey == snap.importKey else { return }
         candidateLyrics = result
@@ -481,7 +486,16 @@ public final class AppCoordinator {
         tickSync()
     }
 
+    public var seekError: String?
+
     public func seek(to time: TimeInterval) {
+        guard time.isFinite else { return }
+        if selectedSource == .spotify {
+            guard let snap = snapshot, snap.source == .spotify else { return }
+            seekError = nil
+            spotify.seek(to: time, duration: snap.duration, trackID: snap.trackID)
+            return // Only Spotify's response can move the playback clock.
+        }
         let clamped = max(0, time)
         if selectedSource == .appleMusic {
             appleMusic.seek(to: clamped)
@@ -571,6 +585,10 @@ public final class AppCoordinator {
             guard let self, self.selectedSource == .spotify else { return }
             self.audioFormat = snap != nil ? AudioFormatInfo(label: "Spotify 串流音訊", iconName: "waveform") : nil
             self.handleSnapshot(snap)
+        }
+        spotify.onSeekError = { [weak self] message in
+            guard let self, self.selectedSource == .spotify else { return }
+            self.seekError = message
         }
         spotify.onStatusChange = { [weak self] msg in
             guard let self, self.selectedSource == .spotify else { return }
@@ -738,9 +756,7 @@ public final class AppCoordinator {
             title: snap.title,
             artist: snap.artist,
             album: snap.album,
-            duration: snap.duration,
-            spotifyTrackID: snap.source == .spotify ? snap.trackID : nil,
-            spotifyAccessToken: snap.source == .spotify ? spotify.currentAccessToken : nil
+            duration: snap.duration
         )
         guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
         candidateLyrics = candidates
@@ -880,6 +896,7 @@ public final class AppCoordinator {
         )
         state.lineIndex = activeLineIndex
         state.marqueeStep = lastStep
+        state.compatibilityGlass = lockGlassCompatibility
         state.hideDynamicIsland = lockScreenOnly
         if snap.isPlaying, let next = nextLineObj, next.startTime > pos {
             let offset = trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs

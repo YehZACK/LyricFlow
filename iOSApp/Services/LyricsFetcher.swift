@@ -2,7 +2,6 @@ import Foundation
 
 /// Multi-source synced lyrics fetcher:
 /// - Better Lyrics (cached Apple Music-style word-by-word TTML, works across Apple Music / Spotify / Shazam)
-/// - Beautiful Lyrics (Spotify-authenticated syllable/line/static provider, active in Spotify mode)
 /// - LRCLIB (community synced LRC with parenthetical-stripped & duration-verified cross-script fallback)
 /// - NetEase Cloud Music (curated synced LRC + human-proofread bilingual tlyric with Simplified Chinese fallback)
 /// - iTunes Search international metadata resolver (US/JP) when localized Taiwan artist/title names miss primary queries
@@ -14,9 +13,7 @@ public final class LyricsFetcher: Sendable {
         title: String,
         artist: String,
         album: String = "",
-        duration: TimeInterval,
-        spotifyTrackID: String? = nil,
-        spotifyAccessToken: String? = nil
+        duration: TimeInterval
     ) async -> [LyricsDocument] {
         let cleanTitle = TitleNormalizer.clean(title)
         let cleanArtist = TitleNormalizer.clean(artist)
@@ -31,13 +28,6 @@ public final class LyricsFetcher: Sendable {
             artist: cleanArtist,
             primaryArtist: primaryArtist,
             album: cleanAlbum,
-            duration: duration
-        )
-        async let beautifulLyricsResults = fetchFromBeautifulLyrics(
-            spotifyTrackID: spotifyTrackID,
-            spotifyAccessToken: spotifyAccessToken,
-            title: cleanTitle,
-            artist: cleanArtist,
             duration: duration
         )
         async let lrcResults = fetchFromLRCLIB(
@@ -56,7 +46,6 @@ public final class LyricsFetcher: Sendable {
         )
 
         var combined = (await betterLyricsResults)
-            + (await beautifulLyricsResults)
             + (await lrcResults)
             + (await netEaseResults)
 
@@ -224,116 +213,7 @@ public final class LyricsFetcher: Sendable {
         }
     }
 
-    // MARK: - Source 2: Beautiful Lyrics (Spotify Track ID + Bearer Token)
-    private func fetchFromBeautifulLyrics(
-        spotifyTrackID: String?,
-        spotifyAccessToken: String?,
-        title: String,
-        artist: String,
-        duration: TimeInterval
-    ) async -> [LyricsDocument] {
-        guard let trackID = spotifyTrackID, !trackID.isEmpty,
-              let token = spotifyAccessToken, !token.isEmpty,
-              let encodedID = trackID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "https://beautiful-lyrics.socalifornian.live/lyrics/\(encodedID)")
-        else { return [] }
-
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.timeoutInterval = 8
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: req)
-            NetworkTelemetryMonitor.recordBytes(data.count)
-            guard let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  !data.isEmpty
-            else { return [] }
-
-            let payload = try JSONDecoder().decode(BeautifulLyricsResponse.self, from: data)
-            let lines = Self.convertBeautifulLyrics(payload, fallbackDuration: duration)
-            guard !lines.isEmpty else { return [] }
-
-            let isSynced = payload.type != "Static"
-            let label = payload.type == "Syllable"
-                ? "Beautiful Lyrics 逐字"
-                : (isSynced ? "Beautiful Lyrics" : "Beautiful Lyrics 純文字")
-
-            return [
-                LyricsDocument(
-                    id: "bl_\(trackID)",
-                    trackTitle: title,
-                    artist: artist,
-                    duration: duration,
-                    sourceName: label,
-                    lines: lines,
-                    isSynced: isSynced
-                )
-            ]
-        } catch {
-            return []
-        }
-    }
-
-    private static func convertBeautifulLyrics(
-        _ payload: BeautifulLyricsResponse,
-        fallbackDuration: TimeInterval
-    ) -> [LyricLine] {
-        switch payload.type {
-        case "Syllable":
-            return (payload.content ?? []).compactMap { item -> LyricLine? in
-                guard item.type == "Vocal", let lead = item.lead else { return nil }
-                let syllables = lead.syllables ?? []
-                var fullText = ""
-                var words: [LyricWord] = []
-
-                for (index, syl) in syllables.enumerated() {
-                    let isLast = index == syllables.count - 1
-                    let needsSpace = !(syl.isPartOfWord ?? false) && !isLast
-                    let piece = syl.text + (needsSpace ? " " : "")
-                    fullText += piece
-                    words.append(LyricWord(startTime: syl.startTime, endTime: syl.endTime, text: piece))
-                }
-
-                let trimmed = fullText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { return nil }
-                return LyricLine(
-                    startTime: lead.startTime,
-                    endTime: max(lead.endTime, lead.startTime + 0.3),
-                    text: trimmed,
-                    words: words
-                )
-            }
-
-        case "Line":
-            return (payload.content ?? []).compactMap { item -> LyricLine? in
-                guard let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !text.isEmpty,
-                      let start = item.startTime
-                else { return nil }
-                let end = item.endTime ?? (start + 4.0)
-                return LyricLine(startTime: start, endTime: max(end, start + 0.3), text: text)
-            }
-
-        case "Static":
-            return (payload.lines ?? []).enumerated().compactMap { idx, item -> LyricLine? in
-                let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return nil }
-                let start = Double(idx) * 4.0
-                return LyricLine(
-                    startTime: start,
-                    endTime: min(start + 4.0, max(fallbackDuration, start + 4.0)),
-                    text: text
-                )
-            }
-
-        default:
-            return []
-        }
-    }
-
-    // MARK: - Source 3: LRCLIB (with cross-script & duration-verified fallbacks)
+    // MARK: - Source 2: LRCLIB (with cross-script & duration-verified fallbacks)
     private func fetchFromLRCLIB(
         title: String,
         baseTitle: String,
@@ -436,7 +316,7 @@ public final class LyricsFetcher: Sendable {
         }
     }
 
-    // MARK: - Source 4: NetEase Cloud Music (Curated LRC + Bilingual tlyric + Simplified Chinese fallbacks)
+    // MARK: - Source 3: NetEase Cloud Music (Curated LRC + Bilingual tlyric + Simplified Chinese fallbacks)
     private func fetchFromNetEase(
         title: String,
         baseTitle: String,
@@ -702,68 +582,6 @@ private struct ITunesSearchResponse: Decodable {
 
 private struct BetterLyricsResponse: Decodable {
     let ttml: String?
-}
-
-private struct BeautifulLyricsResponse: Decodable {
-    let type: String?
-    let content: [BeautifulLyricsContentItem]?
-    let lines: [BeautifulLyricsStaticLine]?
-
-    enum CodingKeys: String, CodingKey {
-        case type = "Type"
-        case content = "Content"
-        case lines = "Lines"
-    }
-}
-
-private struct BeautifulLyricsContentItem: Decodable {
-    let type: String?
-    let lead: BeautifulLyricsVocalGroup?
-    let startTime: Double?
-    let endTime: Double?
-    let text: String?
-
-    enum CodingKeys: String, CodingKey {
-        case type = "Type"
-        case lead = "Lead"
-        case startTime = "StartTime"
-        case endTime = "EndTime"
-        case text = "Text"
-    }
-}
-
-private struct BeautifulLyricsVocalGroup: Decodable {
-    let startTime: Double
-    let endTime: Double
-    let syllables: [BeautifulLyricsSyllable]?
-
-    enum CodingKeys: String, CodingKey {
-        case startTime = "StartTime"
-        case endTime = "EndTime"
-        case syllables = "Syllables"
-    }
-}
-
-private struct BeautifulLyricsSyllable: Decodable {
-    let text: String
-    let startTime: Double
-    let endTime: Double
-    let isPartOfWord: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case text = "Text"
-        case startTime = "StartTime"
-        case endTime = "EndTime"
-        case isPartOfWord = "IsPartOfWord"
-    }
-}
-
-private struct BeautifulLyricsStaticLine: Decodable {
-    let text: String
-
-    enum CodingKeys: String, CodingKey {
-        case text = "Text"
-    }
 }
 
 private struct LRCLibRecord: Decodable {

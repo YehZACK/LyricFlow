@@ -9,7 +9,7 @@ struct SettingsAndPaywallView: View {
     var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.12"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.13"
     }()
 
     var body: some View {
@@ -571,7 +571,6 @@ private struct SpotifyConnectView: View {
                             do {
                                 try await coordinator.spotify.authorize()
                                 coordinator.switchSource(to: .spotify)
-                                coordinator.spotify.startPolling()
                                 statusText = "綁定成功！已自動切換至 Spotify 同步。"
                             } catch {
                                 statusText = "授權未完成：\(error.localizedDescription)"
@@ -681,7 +680,8 @@ private struct DynamicIslandSettingsView: View {
                     translation: translated ? line?.translatedText : nil,
                     next: next?.text,
                     fontSize: previewLockFont,
-                    tint: coordinator.islandUseArtworkColor ? accent : nil
+                    tint: coordinator.islandUseArtworkColor ? accent : nil,
+                    compatibilityGlass: coordinator.lockGlassCompatibility
                 )
                 .background(
                     LinearGradient(colors: [accent.opacity(0.38), Color.black.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -715,6 +715,22 @@ private struct DynamicIslandSettingsView: View {
                     .padding(.horizontal, 16)
 
                     Divider()
+
+                    #if compiler(>=6.2)
+                    if #available(iOS 26.0, *) {
+                        Toggle(isOn: $coord.lockGlassCompatibility) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("鎖定畫面相容模式")
+                                Text("若歌詞空白或難以閱讀，改用半透明材質。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 16)
+                        Divider()
+                    }
+                    #endif
 
                     Toggle(isOn: $coord.lockScreenOnly) {
                         Text("僅限顯示鎖定畫面（隱藏動態島）")

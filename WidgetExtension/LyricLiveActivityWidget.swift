@@ -13,7 +13,8 @@ struct LyricLiveActivityWidget: Widget {
                 translation: state.showLockTranslation ? state.translatedLine : nil,
                 next: state.nextLine,
                 fontSize: lockFontSize(state.islandFontSize),
-                tint: state.useArtworkColor ? colorFromHex(state.tintHex) : nil
+                tint: state.useArtworkColor ? colorFromHex(state.tintHex) : nil,
+                compatibilityGlass: state.compatibilityGlass == true
             )
             .activityBackgroundTint(Color.black.opacity(0.01))
             .activitySystemActionForegroundColor(.white)

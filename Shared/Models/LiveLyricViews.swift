@@ -30,6 +30,7 @@ struct LockLyricCard: View {
     let next: String?
     let fontSize: CGFloat
     let tint: Color?
+    var compatibilityGlass = false
 
     var body: some View {
         let displayCurrent = current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -74,28 +75,44 @@ struct LockLyricCard: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .modifier(LyricGlass(tint: tint))
-        .environment(\.colorScheme, .dark)
+        .background {
+            LockGlassBackground(tint: tint, compatibility: compatibilityGlass)
+        }
     }
 }
 
-/// Uses reliable translucent dark material so Lock Screen Live Activity lyrics
-/// never render blank on iOS 26 (where glassEffect + clear tint can hide foreground text).
-private struct LyricGlass: ViewModifier {
+// Keep text outside the effect. A dark underlay survives non-rendering
+// widget snapshots and stays legible against light wallpaper.
+private struct LockGlassBackground: View {
     let tint: Color?
+    let compatibility: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
-    func body(content: Content) -> some View {
-        content
-            .background(
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill((tint ?? .black).opacity(0.36))
-                    shape.fill(Color.black.opacity(0.22))
-                }
-            )
-            .overlay(shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75))
-            .clipShape(shape)
+    var body: some View {
+        if reduceTransparency {
+            shape.fill(Color(white: 0.10))
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *), !compatibility {
+                shape.fill(Color.black.opacity(0.48))
+                    .glassEffect(.regular.tint((tint ?? .black).opacity(0.20)), in: shape)
+                    .overlay(shape.fill(Color.black.opacity(0.25)))
+            } else {
+                material
+            }
+            #else
+            material
+            #endif
+        }
+    }
+
+    private var material: some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill((tint ?? .black).opacity(0.28))
+            shape.fill(Color.black.opacity(0.42))
+        }
     }
 }
 #endif
