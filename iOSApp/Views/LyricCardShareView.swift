@@ -4,6 +4,8 @@ struct LyricCardShareView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
 
+    var embeddedInTab: Bool = false
+
     @State private var aspectRatio: CGFloat = 1.0
     @State private var darkTheme: Bool = false
     @State private var renderedImage: UIImage?
@@ -37,28 +39,31 @@ struct LyricCardShareView: View {
 
                 if let image = renderedImage {
                     ShareLink(item: Image(uiImage: image), preview: SharePreview("歌詞卡片", image: Image(uiImage: image))) {
-                        Text("分享卡片")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(LFDesign.inverseLabel)
+                        Label("分享卡片", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .semibold))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(Color.primary, in: Capsule())
+                            .padding(.vertical, 6)
                     }
+                    .lfOfficialGlassProminentButton(tint: LFDesign.accent, controlSize: .large)
                     .padding(.horizontal)
                 }
                 Spacer()
             }
             .padding(.top, 8)
+            .background(LFDesign.canvas.ignoresSafeArea())
             .navigationTitle("歌詞卡片")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("關閉") { dismiss() }
+                if !embeddedInTab {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("關閉") { dismiss() }
+                    }
                 }
             }
             .onAppear { renderCard() }
             .onChange(of: aspectRatio) { _, _ in renderCard() }
             .onChange(of: darkTheme) { _, _ in renderCard() }
+            .onChange(of: coordinator.currentLineText) { _, _ in renderCard() }
         }
     }
 
@@ -72,7 +77,7 @@ struct LyricCardShareView: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 6) {
                     Circle().fill(LFDesign.accent).frame(width: 7, height: 7)
-                    Text("LYRICFLOW")
+                    Text("AURISMUSIC")
                         .font(.system(size: 10, weight: .medium))
                         .tracking(1.8)
                         .foregroundStyle(sub)

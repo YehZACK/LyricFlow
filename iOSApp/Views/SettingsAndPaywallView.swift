@@ -6,9 +6,10 @@ struct SettingsAndPaywallView: View {
     @Environment(\.dismiss) private var dismiss
 
     @Binding var appearance: AppAppearance
+    var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.2"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.8"
     }()
 
     var body: some View {
@@ -179,15 +180,17 @@ struct SettingsAndPaywallView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(LFDesign.canvas, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.primary)
+                if !embeddedInTab {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .accessibilityLabel("關閉設定")
                     }
-                    .accessibilityLabel("關閉設定")
                 }
             }
         }
@@ -494,12 +497,10 @@ private struct SpotifyConnectView: View {
                         } label: {
                             Text(copiedRedirect ? "已複製" : "複製")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .lfLiquidGlass(in: Capsule())
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
                         }
-                        .buttonStyle(.plain)
+                        .lfOfficialGlassButton(controlSize: .small)
                     }
                 }
                 .padding(18)
@@ -507,7 +508,7 @@ private struct SpotifyConnectView: View {
 
                 // Connect / Disconnect Action Button
                 if coordinator.spotify.isConnected {
-                    Button {
+                    Button(role: .destructive) {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         coordinator.spotify.disconnect()
                         statusText = "已解除 Spotify 帳號綁定。"
@@ -516,10 +517,9 @@ private struct SpotifyConnectView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(LFDesign.destructive)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .lfLiquidGlass(in: Capsule())
+                            .padding(.vertical, 6)
                     }
-                    .buttonStyle(.plain)
+                    .lfOfficialGlassButton(controlSize: .large)
                 } else {
                     Button {
                         coordinator.spotify.clientID = clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -543,19 +543,17 @@ private struct SpotifyConnectView: View {
                     } label: {
                         HStack(spacing: 8) {
                             if isConnecting {
-                                ProgressView().tint(.black)
+                                ProgressView()
                             } else {
                                 Image(systemName: "arrow.up.right.square")
                             }
                             Text(isConnecting ? "授權中..." : "前往 Spotify 授權登入")
                                 .font(.system(size: 16, weight: .semibold))
                         }
-                        .foregroundStyle(Color.black)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color(red: 0.12, green: 0.84, blue: 0.38), in: Capsule())
+                        .padding(.vertical, 6)
                     }
-                    .buttonStyle(.plain)
+                    .lfOfficialGlassProminentButton(tint: Color(red: 0.12, green: 0.84, blue: 0.38), controlSize: .large)
                     .disabled(isConnecting)
                 }
 

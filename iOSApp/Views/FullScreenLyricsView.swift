@@ -1164,55 +1164,54 @@ struct FullScreenLyricsView: View {
 
     // MARK: - Floating Translate & Rotate Pills (Overlay above stationary dock in Lyrics mode)
     private var lyricsQuickActionsRow: some View {
-        HStack {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                    coordinator.showTranslation.toggle()
-                }
-                resetControlsAutoHideTimer()
-            } label: {
-                Group {
-                    if #available(iOS 17.4, *) {
-                        Image(systemName: "translate")
-                            .font(.system(size: 18, weight: .semibold))
-                    } else {
-                        Image(systemName: coordinator.showTranslation ? "captions.bubble.fill" : "captions.bubble")
-                            .font(.system(size: 18, weight: .semibold))
+        LFGlassContainer(spacing: 12) {
+            HStack {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                        coordinator.showTranslation.toggle()
                     }
-                }
-                .foregroundStyle(coordinator.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.94))
-                .frame(width: 42, height: 42)
-                .background(
-                    Circle()
-                        .fill(coordinator.showTranslation ? Color.white.opacity(0.92) : Color.white.opacity(0.16))
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(coordinator.showTranslation ? 0 : 0.12), lineWidth: 0.5)
-                )
-                .contentShape(Circle())
-            }
-            .buttonStyle(AppleMusicCircleButtonStyle())
-            .accessibilityLabel(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯")
-
-            Spacer()
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                toggleOrientation(currentlyLandscape: false)
-                resetControlsAutoHideTimer()
-            } label: {
-                Image(systemName: "rectangle.landscape.rotate")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.94))
+                    resetControlsAutoHideTimer()
+                } label: {
+                    Group {
+                        if #available(iOS 17.4, *) {
+                            Image(systemName: "translate")
+                                .font(.system(size: 18, weight: .semibold))
+                        } else {
+                            Image(systemName: coordinator.showTranslation ? "captions.bubble.fill" : "captions.bubble")
+                                .font(.system(size: 18, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(coordinator.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.94))
                     .frame(width: 42, height: 42)
-                    .background(Circle().fill(Color.white.opacity(0.16)))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+                    .background {
+                        if coordinator.showTranslation {
+                            Circle().fill(Color.white.opacity(0.92))
+                        }
+                    }
                     .contentShape(Circle())
+                    .lfLiquidGlass(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯")
+
+                Spacer()
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    toggleOrientation(currentlyLandscape: false)
+                    resetControlsAutoHideTimer()
+                } label: {
+                    Image(systemName: "rectangle.landscape.rotate")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.94))
+                        .frame(width: 42, height: 42)
+                        .contentShape(Circle())
+                        .lfLiquidGlass(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("切換橫向模式")
             }
-            .buttonStyle(AppleMusicCircleButtonStyle())
-            .accessibilityLabel("切換橫向模式")
         }
     }
 
@@ -2361,29 +2360,35 @@ private struct AppleMusicQueueSheet: View {
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: toggleLandscape) {
-                Image(systemName: "rectangle.landscape.rotate").frame(width: 44, height: 44)
+            LFGlassContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button(action: toggleLandscape) {
+                        Image(systemName: "rectangle.landscape.rotate").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("切換橫向模式")
+                    .lfLiquidGlass(in: Circle())
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("關閉待播清單")
+                    .lfLiquidGlass(in: Circle())
+                }
             }
-            .accessibilityLabel("切換橫向模式")
-            .lfLiquidGlass(in: Circle())
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("關閉待播清單")
-            .lfLiquidGlass(in: Circle())
         }
         .buttonStyle(.plain)
     }
 
     private var modes: some View {
-        HStack(spacing: 10) {
-            mode("隨機播放", icon: "shuffle", active: coordinator.isShuffleEnabled) {
-                coordinator.toggleShuffle()
-            }
-            mode(coordinator.repeatMode == .one ? "單曲重複" : "重複播放",
-                 icon: coordinator.repeatMode == .one ? "repeat.1" : "repeat",
-                 active: coordinator.repeatMode != .off) {
-                coordinator.cycleRepeatMode()
+        LFGlassContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                mode("隨機播放", icon: "shuffle", active: coordinator.isShuffleEnabled) {
+                    coordinator.toggleShuffle()
+                }
+                mode(coordinator.repeatMode == .one ? "單曲重複" : "重複播放",
+                     icon: coordinator.repeatMode == .one ? "repeat.1" : "repeat",
+                     active: coordinator.repeatMode != .off) {
+                    coordinator.cycleRepeatMode()
+                }
             }
         }
     }
@@ -2413,10 +2418,9 @@ private struct AppleMusicQueueSheet: View {
                 Text("前往 \(app.rawValue)").font(.subheadline.weight(.semibold))
                 Image(systemName: "arrow.up.right").font(.footnote)
             }
-            .padding(.horizontal, 18).frame(minHeight: 44)
+            .padding(.horizontal, 12).padding(.vertical, 4)
         }
-        .buttonStyle(.plain)
-        .lfLiquidGlass(in: Capsule())
+        .lfOfficialGlassButton(controlSize: .regular)
     }
 
     private func trackRow(_ item: UpNextTrackInfo, index: Int) -> some View {
