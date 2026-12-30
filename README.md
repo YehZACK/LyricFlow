@@ -1,6 +1,6 @@
 # LyricsFlowZ
 
-同步顯示 Apple Music、Spotify 與環境識歌歌詞的 iOS App，附桌面小工具與選配動態島文字條。目前版本為 **v1.0**。
+同步顯示 Apple Music、Spotify 與環境識歌歌詞的 iOS App，附桌面小工具與選配動態島文字條。目前版本為 **v1.2**。
 
 ## 主要功能
 
