@@ -60,8 +60,17 @@ struct FullScreenLyricsView: View {
             let dockBottomPad: CGFloat = safeGeo.size.height >= 700 ? 18 : 12
             let dockSpacing: CGFloat = safeGeo.size.height < 680 ? 14 : 18
             let dockReservedHeight: CGFloat = safeGeo.size.height < 680 ? 228 : 252
+            let fullWidth = safeGeo.size.width + safeGeo.safeAreaInsets.leading + safeGeo.safeAreaInsets.trailing
+            let fullHeight = safeGeo.size.height + safeGeo.safeAreaInsets.top + safeGeo.safeAreaInsets.bottom
 
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: .topLeading) {
+                albumColorBackdrop(size: CGSize(width: fullWidth, height: fullHeight), displaysLyrics: displaysLyrics)
+                    .frame(width: fullWidth, height: fullHeight)
+                    .clipped()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+
+                ZStack(alignment: .bottom) {
                 if isLandscape {
                     ZStack(alignment: .top) {
                         landscapeBody(size: safeGeo.size)
@@ -156,30 +165,25 @@ struct FullScreenLyricsView: View {
                             }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
+                    }
                 }
+                .frame(width: safeGeo.size.width, height: safeGeo.size.height)
+                .padding(.top, safeGeo.safeAreaInsets.top)
+                .padding(.bottom, safeGeo.safeAreaInsets.bottom)
+                .padding(.leading, safeGeo.safeAreaInsets.leading)
+                .padding(.trailing, safeGeo.safeAreaInsets.trailing)
             }
-            .frame(width: safeGeo.size.width, height: safeGeo.size.height)
-            .background {
-                GeometryReader { screen in
-                    albumColorBackdrop(size: screen.size, displaysLyrics: displaysLyrics)
-                        .frame(width: screen.size.width, height: screen.size.height)
-                        .clipped()
-                }
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
+            .frame(width: fullWidth, height: fullHeight)
             .clipShape(
                 UnevenRoundedRectangle(
-                    topLeadingRadius: min(38, max(0, dragDismissOffset * 0.45)),
+                    topLeadingRadius: dragDismissOffset > 0.5 ? min(38, dragDismissOffset * 0.45) : 0,
                     bottomLeadingRadius: 0,
                     bottomTrailingRadius: 0,
-                    topTrailingRadius: min(38, max(0, dragDismissOffset * 0.45)),
+                    topTrailingRadius: dragDismissOffset > 0.5 ? min(38, dragDismissOffset * 0.45) : 0,
                     style: .continuous
                 )
             )
-            .offset(y: dragDismissOffset)
-            .compositingGroup()
+            .offset(x: -safeGeo.safeAreaInsets.leading, y: -safeGeo.safeAreaInsets.top + dragDismissOffset)
             .environment(\.colorScheme, scheme)
             .preferredColorScheme(scheme)
         }
@@ -1481,7 +1485,7 @@ private struct BeautifulLyricRow: View {
                     .foregroundStyle(Color.primary.opacity(targetOpacity))
                     .multilineTextAlignment(textAlignment)
                     .lineSpacing(2.5)
-                    .shadow(color: LFDesign.inverseLabel.opacity(isActive ? 0.34 : 0.16), radius: isActive ? 8 : 3, y: 2)
+                    .shadow(color: isActive ? LFDesign.inverseLabel.opacity(0.32) : .clear, radius: isActive ? 8 : 0, y: isActive ? 2 : 0)
             }
 
             if showTranslation, let trans = line.translatedText, !trans.isEmpty {
@@ -1490,13 +1494,13 @@ private struct BeautifulLyricRow: View {
                     .foregroundStyle(Color.primary.opacity(isActive ? (contrast == .increased ? 0.95 : 0.62) : targetOpacity * 0.85))
                     .multilineTextAlignment(textAlignment)
                     .lineSpacing(2.0)
-                    .shadow(color: LFDesign.inverseLabel.opacity(isActive ? 0.28 : 0.12), radius: 4, y: 1)
+                    .shadow(color: isActive ? LFDesign.inverseLabel.opacity(0.24) : .clear, radius: isActive ? 4 : 0, y: isActive ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
         .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
         .offset(y: targetOffsetY)
-        .blur(radius: targetBlur)
+        .blur(radius: (isBrowsing || absDistance > 5) ? 0 : targetBlur)
         .animation(.spring(duration: 0.44, bounce: 0.05).delay(cascadeDelay), value: activeIndex)
         .animation(.easeOut(duration: 0.24), value: isBrowsing)
     }
@@ -1542,23 +1546,32 @@ private struct AppleMusicSweepText: View {
     }
 
     var body: some View {
-        let chars = Array(line.text)
-        let total = Double(max(1, chars.count))
+        let text = line.text
+        let total = Double(max(1, text.count))
         let feather = max(3.5, total * 0.14)
         let head = normalizedProgress * (total + feather)
 
-        chars.enumerated().reduce(Text("")) { acc, pair in
-            let idx = Double(pair.offset)
-            let alpha = min(1.0, max(0.0, (head - idx) / feather))
-            let opacity = 0.36 + 0.64 * alpha
-            return acc + Text(String(pair.element))
-                .foregroundColor(Color.primary.opacity(opacity))
-        }
-        .font(.system(size: fontSize, weight: .bold))
-        .tracking(-0.35)
-        .multilineTextAlignment(textAlignment)
-        .lineSpacing(3.5)
-        .shadow(color: Color.white.opacity(0.24), radius: 10)
+        let attributed: AttributedString = {
+            var attr = AttributedString(text)
+            var charIndex = 0.0
+            var cursor = attr.startIndex
+            while cursor < attr.endIndex {
+                let next = attr.index(afterCharacter: cursor)
+                let alpha = min(1.0, max(0.0, (head - charIndex) / feather))
+                let opacity = 0.36 + 0.64 * alpha
+                attr[cursor..<next].foregroundColor = Color.white.opacity(opacity)
+                cursor = next
+                charIndex += 1.0
+            }
+            return attr
+        }()
+
+        Text(attributed)
+            .font(.system(size: fontSize, weight: .bold))
+            .tracking(-0.35)
+            .multilineTextAlignment(textAlignment)
+            .lineSpacing(3.5)
+            .shadow(color: Color.white.opacity(0.24), radius: 10)
     }
 }
 
@@ -1572,7 +1585,7 @@ private struct BeautifulInterludeSlot: View {
 
     var body: some View {
         if isActiveSlot {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            TimelineView(.animation) { timeline in
                 let now = timeline.date.timeIntervalSinceReferenceDate
                 let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
                 let totalGap = max(1.0, gapEnd - gapStart)
@@ -2009,7 +2022,7 @@ private struct AppleMusicJellyBackdrop: View {
 
     var body: some View {
         // ZERO per-frame .blur() calls! Native Metal MeshGradient + pure GPU transforms on pre-baked 96x96 texture.
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)) { timeline in
+        TimelineView(.animation(paused: !isPlaying)) { timeline in
             let now = timeline.date.timeIntervalSinceReferenceDate
             let t = now * 0.62
             let w = max(1, size.width)
@@ -2160,7 +2173,7 @@ struct AppleMusicMarqueeText: View {
                     let scrollDuration = distance / speed
                     let cycle = pauseDuration + scrollDuration
 
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                    TimelineView(.animation) { timeline in
                         let elapsed = max(0, timeline.date.timeIntervalSince(startDate))
                         let phase = elapsed.truncatingRemainder(dividingBy: cycle)
                         let offsetX: CGFloat = phase < pauseDuration

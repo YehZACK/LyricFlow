@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "2.0.9"
-    CURRENT_PROJECT_VERSION: "17"
+    MARKETING_VERSION: "2.0.10"
+    CURRENT_PROJECT_VERSION: "18"
     DEVELOPMENT_TEAM: "YOUR_TEAM_ID"
 
 targets:
@@ -38,6 +38,7 @@ targets:
         CFBundleDisplayName: "AurisMUSIC"
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        CADisableMinimumFrameDurationOnPhone: true
         CFBundleURLTypes:
           - CFBundleURLName: com.yehzack.lyricsflowz.spotify
             CFBundleURLSchemes:

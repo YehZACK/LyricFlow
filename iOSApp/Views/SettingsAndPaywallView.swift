@@ -9,7 +9,7 @@ struct SettingsAndPaywallView: View {
     var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.9"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.10"
     }()
 
     var body: some View {
