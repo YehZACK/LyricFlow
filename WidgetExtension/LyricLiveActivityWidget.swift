@@ -15,7 +15,7 @@ struct LyricLiveActivityWidget: Widget {
                 fontSize: lockFontSize(state.islandFontSize),
                 tint: state.useArtworkColor ? colorFromHex(state.tintHex) : nil
             )
-            .activityBackgroundTint(.clear)
+            .activityBackgroundTint(Color.black.opacity(0.01))
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let state = context.state.displayed(isStale: context.isStale)
@@ -52,22 +52,32 @@ struct LyricLiveActivityWidget: Widget {
                     .padding(.horizontal, 8)
                 }
             } compactLeading: {
-                IslandSegment(text: page.leading, layout: layout, color: textColor)
-                    .accessibilityLabel(Text(verbatim: state.currentLine))
+                if state.hideDynamicIsland == true {
+                    EmptyView()
+                } else {
+                    IslandSegment(text: page.leading, layout: layout, color: textColor)
+                        .accessibilityLabel(Text(verbatim: state.currentLine))
+                }
             } compactTrailing: {
-                if layout.wide && !page.trailing.isEmpty {
+                if state.hideDynamicIsland == true {
+                    EmptyView()
+                } else if layout.wide && !page.trailing.isEmpty {
                     IslandSegment(text: page.trailing, layout: layout, color: textColor)
                         .accessibilityHidden(true)
                 } else {
                     EmptyView()
                 }
             } minimal: {
-                Text(verbatim: String(page.leading.prefix(2)))
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .foregroundStyle(textColor)
-                    .accessibilityLabel(Text(verbatim: state.currentLine))
+                if state.hideDynamicIsland == true {
+                    EmptyView()
+                } else {
+                    Text(verbatim: String(page.leading.prefix(2)))
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .foregroundStyle(textColor)
+                        .accessibilityLabel(Text(verbatim: state.currentLine))
+                }
             }
         }
     }

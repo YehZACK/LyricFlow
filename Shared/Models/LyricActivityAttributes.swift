@@ -26,6 +26,7 @@ public struct LyricActivityAttributes: ActivityAttributes {
         public var lineIndex: Int?
         public var marqueeStep: Int?
         public var nextLineDate: Date?
+        public var hideDynamicIsland: Bool?
 
         /// ActivityKit can redraw once at the stale boundary even when the
         /// process is suspended. Never advance a paused snapshot.

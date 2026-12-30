@@ -46,11 +46,11 @@ struct IslandMarquee {
         return (segments[start], wide && start + 1 < segments.count ? segments[start + 1] : "")
     }
 
-    // Never drive ActivityKit at display refresh rate. Follow the playback
-    // clock so pause, seek and repeated choruses don't accumulate drift.
+    // Smooth sliding character window for Dynamic Island marquee (pure text, no artwork).
+    // Uses a throttled playback-clock step so pause/seek stay accurate and ActivityKit isn't flooded.
     func step(elapsed: TimeInterval, duration: TimeInterval) -> Int {
         guard pageCount > 1, elapsed.isFinite, duration.isFinite else { return 0 }
-        let interval = max(1.25, min(2.4, duration / Double(pageCount)))
+        let interval = max(0.75, min(1.6, duration / Double(pageCount)))
         return Int(min(Double(pageCount - 1), max(0, elapsed / interval)))
     }
 }

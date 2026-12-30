@@ -684,6 +684,17 @@ private struct DynamicIslandSettingsView: View {
 
                     Divider()
 
+                    Toggle(isOn: $coord.lockScreenOnly) {
+                        Text("僅限顯示鎖定畫面（隱藏動態島）")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.primary)
+                    }
+                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+
+                    Divider()
+
                     HStack {
                         Text("自動關閉")
                             .font(.system(size: 16))

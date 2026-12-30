@@ -24,6 +24,12 @@ public final class AppCoordinator {
     public var liveActivityAutoCloseSeconds: Int = UserDefaults.standard.integer(forKey: "lf_liveAutoCloseSec") {
         didSet { UserDefaults.standard.set(liveActivityAutoCloseSeconds, forKey: "lf_liveAutoCloseSec") }
     }
+    public var lockScreenOnly: Bool = UserDefaults.standard.bool(forKey: "lf_lockScreenOnly") {
+        didSet {
+            UserDefaults.standard.set(lockScreenOnly, forKey: "lf_lockScreenOnly")
+            pushLiveActivityUpdate(startIfNeeded: false)
+        }
+    }
     public var islandWidthMode: String = UserDefaults.standard.string(forKey: "lf_islandWidthMode") ?? "standard" {
         didSet { UserDefaults.standard.set(islandWidthMode, forKey: "lf_islandWidthMode"); pushLiveActivityUpdate(startIfNeeded: false) }
     }
@@ -874,6 +880,7 @@ public final class AppCoordinator {
         )
         state.lineIndex = activeLineIndex
         state.marqueeStep = lastStep
+        state.hideDynamicIsland = lockScreenOnly
         if snap.isPlaying, let next = nextLineObj, next.startTime > pos {
             let offset = trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs
             state.nextLineDate = snap.trackStartDate.addingTimeInterval(next.startTime - offset / 1000)
