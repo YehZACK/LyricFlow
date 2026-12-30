@@ -120,8 +120,12 @@ struct FullScreenLyricsView: View {
                                         endPoint: .bottom
                                     )
                                     .ignoresSafeArea(edges: .bottom)
-                                    .allowsHitTesting(false)
                                 )
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    // Swallow stray taps behind/between buttons so they never trigger lyric seek
+                                    resetControlsAutoHideTimer()
+                                }
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
@@ -341,19 +345,14 @@ struct FullScreenLyricsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    // Landscape orientation button (replaces star, 44pt reliable hit target)
-                    HStack(spacing: 0) {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            toggleOrientation(currentlyLandscape: false)
-                        } label: {
-                            Image(systemName: "rectangle.landscape.rotate")
-                                .font(.system(size: 18, weight: .medium))
-                                .foregroundStyle(Color.primary.opacity(0.90))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                    // Live Apple Music-style animated 6-bar audio waveform + More menu
+                    HStack(spacing: 4) {
+                        AppleMusicAudioWaveformView(
+                            isPlaying: coordinator.snapshot?.isPlaying == true,
+                            palette: coordinator.artworkPalette
+                        )
+                        .frame(width: 38, height: 40)
+                        .accessibilityLabel(coordinator.snapshot?.isPlaying == true ? "正在播放音訊" : "已暫停")
 
                         // More / Lyric Source Switcher, Font Size & Close Menu
                         Menu {
@@ -833,6 +832,10 @@ struct FullScreenLyricsView: View {
                         }
                         .padding(.top, 10)
                         .padding(.bottom, 10)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            resetControlsAutoHideTimer()
+                        }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -1242,8 +1245,8 @@ struct FullScreenLyricsView: View {
                 )
             }
 
-            // Row 3: Large Native Apple Music Transport Controls
-            HStack(spacing: 48) {
+            // Row 3: Large Native Apple Music Transport Controls (generous hit targets)
+            HStack(spacing: 36) {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     coordinator.previousTrack()
@@ -1251,7 +1254,8 @@ struct FullScreenLyricsView: View {
                 } label: {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 28, weight: .semibold))
-                        .frame(width: 56, height: 56)
+                        .frame(width: 68, height: 64)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(AppleMusicTransportButtonStyle())
                 .accessibilityLabel("上一首")
@@ -1264,7 +1268,8 @@ struct FullScreenLyricsView: View {
                     Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
                         .font(.system(size: 38, weight: .bold))
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 64, height: 64)
+                        .frame(width: 72, height: 68)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(AppleMusicTransportButtonStyle())
                 .accessibilityLabel(coordinator.snapshot?.isPlaying == true ? "暫停" : "播放")
@@ -1276,7 +1281,8 @@ struct FullScreenLyricsView: View {
                 } label: {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 28, weight: .semibold))
-                        .frame(width: 56, height: 56)
+                        .frame(width: 68, height: 64)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(AppleMusicTransportButtonStyle())
                 .accessibilityLabel("下一首")
@@ -1906,6 +1912,55 @@ private struct AirPlayRoutePickerView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+// MARK: - Dynamic Island Style Animated 6-Bar Audio Waveform
+private struct AppleMusicAudioWaveformView: View {
+    let isPlaying: Bool
+    let palette: ArtworkPalette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let freqs: [Double] = [3.7, 5.1, 4.3, 6.2, 4.8, 3.4]
+    private static let phases: [Double] = [0.2, 1.4, 2.7, 0.9, 3.6, 2.1]
+    private static let weights: [Double] = [1.0, 0.72, 0.56, 0.64, 0.80, 0.68]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 2.8) {
+                ForEach(0..<6, id: \.self) { i in
+                    let height = barHeight(index: i, time: t)
+                    Capsule(style: .continuous)
+                        .frame(width: 2.8, height: height)
+                }
+            }
+            .foregroundStyle(
+                LinearGradient(
+                    colors: [
+                        palette.accent,
+                        palette.secondary.opacity(0.95),
+                        Color.white.opacity(0.86)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .frame(height: 22, alignment: .center)
+            .animation(.easeInOut(duration: 0.25), value: isPlaying)
+        }
+    }
+
+    private func barHeight(index: Int, time: Double) -> CGFloat {
+        guard isPlaying else { return 3.2 }
+        if reduceMotion {
+            let staticHeights: [CGFloat] = [14, 7, 5, 8, 11, 7]
+            return staticHeights[index]
+        }
+        let primary = sin(time * Self.freqs[index] + Self.phases[index]) * 0.5 + 0.5
+        let secondary = sin(time * (Self.freqs[index] * 1.63) + Self.phases[index] * 1.7) * 0.5 + 0.5
+        let energy = (primary * 0.65 + secondary * 0.35) * Self.weights[index]
+        return CGFloat(3.4 + energy * 16.6)
+    }
 }
 
 // MARK: - High-Contrast Apple Music Jelly Backdrop (Deep Shadows + Luminous Pulsing Highlights)
