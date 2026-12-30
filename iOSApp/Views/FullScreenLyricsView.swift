@@ -17,6 +17,8 @@ struct FullScreenLyricsView: View {
     @State private var isUserScrollingLyrics: Bool = false
     @State private var scrollIdleTask: Task<Void, Never>?
     @State private var showQueueSheet: Bool = false
+    @State private var showLyricsMode: Bool = true
+    @Namespace private var artworkMorphNamespace
 
     var body: some View {
         ZStack {
@@ -39,11 +41,11 @@ struct FullScreenLyricsView: View {
                 let isLandscape = safeGeo.size.width > safeGeo.size.height
 
                 VStack(spacing: 0) {
-                    topHeaderBar(isLandscape: isLandscape)
-
                     if isLandscape {
+                        topHeaderBar(isLandscape: true)
                         landscapeBody(size: safeGeo.size)
-                    } else {
+                    } else if showLyricsMode {
+                        topHeaderBar(isLandscape: false)
                         ZStack(alignment: .bottom) {
                             lyricsScrollCanvas
                                 .contentShape(Rectangle())
@@ -81,6 +83,10 @@ struct FullScreenLyricsView: View {
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
+                        .transition(.opacity)
+                    } else {
+                        artworkNowPlayingBody(size: safeGeo.size)
+                            .transition(.opacity)
                     }
                 }
                 .frame(width: safeGeo.size.width, height: safeGeo.size.height)
@@ -187,6 +193,7 @@ struct FullScreenLyricsView: View {
                         albumThumbnail
                             .frame(width: 74, height: 74)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .matchedGeometryEffect(id: "heroAlbumArtwork", in: artworkMorphNamespace)
                             .shadow(color: .black.opacity(0.30), radius: 10, y: 4)
                     }
                     .buttonStyle(.plain)
@@ -247,6 +254,12 @@ struct FullScreenLyricsView: View {
                                 }
                             }
                             Divider()
+                            Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    coordinator.showTranslation.toggle()
+                                }
+                            }
+                            Divider()
                             Button("小字") { baseFontSize = 23 }
                             Button("標準") { baseFontSize = 28 }
                             Button("大字") { baseFontSize = 33 }
@@ -270,6 +283,219 @@ struct FullScreenLyricsView: View {
                 .padding(.trailing, 14)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
+            }
+        }
+    }
+
+    // MARK: - Apple Music Full-Bleed Artwork Now Playing View (with Living Ken Burns & Beat Pulse)
+    private func artworkNowPlayingBody(size: CGSize) -> some View {
+        let heroHeight = max(size.height * 0.56, 320)
+
+        return ZStack(alignment: .top) {
+            // Full-bleed living album artwork with subtle Ken Burns motion & beat breathing
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !(coordinator.snapshot?.isPlaying ?? false))) { timeline in
+                let now = timeline.date.timeIntervalSinceReferenceDate
+                let beatPhase = now * 1.92
+                let kick = pow(max(0.0, sin(beatPhase * .pi)), 5.0)
+                let kbScale: CGFloat = 1.05 + 0.045 * CGFloat(sin(now * 0.19)) + 0.016 * CGFloat(kick)
+                let kbX: CGFloat = 12 * CGFloat(sin(now * 0.13))
+                let kbY: CGFloat = 8 * CGFloat(cos(now * 0.17))
+
+                albumThumbnail
+                    .frame(width: size.width, height: heroHeight)
+                    .scaleEffect(kbScale)
+                    .offset(x: kbX, y: kbY)
+                    .frame(width: size.width, height: heroHeight)
+                    .clipped()
+                    .matchedGeometryEffect(id: "heroAlbumArtwork", in: artworkMorphNamespace)
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0.0),
+                                .init(color: .black, location: 0.64),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            }
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+
+            // Foreground: Grabber + Track Info + Progress + Controls
+            VStack(spacing: 0) {
+                // Swipe-down grabber bar
+                Capsule()
+                    .fill(.white.opacity(0.42))
+                    .frame(width: 44, height: 5)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 6)
+                            .onChanged { value in
+                                if value.translation.height > 0 {
+                                    dragDismissOffset = value.translation.height
+                                }
+                            }
+                            .onEnded { value in
+                                if value.translation.height > 85 || value.predictedEndTranslation.height > 140 {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    dismissLyrics(wasLandscape: false)
+                                } else {
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                                        dragDismissOffset = 0
+                                    }
+                                }
+                            }
+                    )
+
+                Spacer(minLength: 0)
+
+                VStack(spacing: 22) {
+                    // Track title & artist + `...` menu (matches Apple Music Now Playing layout)
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            AppleMusicMarqueeText(
+                                text: coordinator.snapshot?.title ?? "等待播放音樂",
+                                font: .system(size: 22, weight: .bold),
+                                color: .white
+                            )
+                            .frame(height: 28)
+
+                            AppleMusicMarqueeText(
+                                text: coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue,
+                                font: .system(size: 18, weight: .regular),
+                                color: .white.opacity(0.72)
+                            )
+                            .frame(height: 24)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Menu {
+                            Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
+                                coordinator.showTranslation.toggle()
+                            }
+                            Button("切換橫向模式", systemImage: "rectangle.landscape.rotate") {
+                                toggleOrientation(currentlyLandscape: false)
+                            }
+                            Divider()
+                            Button("前往 Apple Music", systemImage: "music.note") {
+                                openMusicApp()
+                            }
+                            Button("關閉播放器", systemImage: "chevron.down") {
+                                dismissLyrics(wasLandscape: false)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .frame(width: 38, height: 38)
+                                .background(Color.white.opacity(0.14), in: Circle())
+                                .contentShape(Circle())
+                        }
+                    }
+
+                    // Live interactive playback progress bar
+                    if let snap = coordinator.snapshot, snap.duration > 0 {
+                        PlaybackProgressBar(
+                            snapshot: snap,
+                            onSeek: { targetTime in
+                                coordinator.seek(to: targetTime)
+                            }
+                        )
+                    }
+
+                    // Large bold Apple Music-style playback controls
+                    if coordinator.selectedSource == .appleMusic {
+                        HStack(spacing: 42) {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.appleMusic.previousTrack()
+                            } label: {
+                                Image(systemName: "backward.fill")
+                                    .font(.system(size: 32, weight: .semibold))
+                                    .frame(width: 52, height: 52)
+                                    .contentShape(Rectangle())
+                            }
+
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.appleMusic.togglePlayPause()
+                            } label: {
+                                Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 40, weight: .semibold))
+                                    .frame(width: 60, height: 60)
+                                    .contentShape(Rectangle())
+                            }
+
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.appleMusic.nextTrack()
+                            } label: {
+                                Image(systemName: "forward.fill")
+                                    .font(.system(size: 32, weight: .semibold))
+                                    .frame(width: 52, height: 52)
+                                    .contentShape(Rectangle())
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 4)
+                    }
+
+                    // Bottom bar: [Lyrics Toggle]  [Open Music]  [Up Next Queue]
+                    HStack {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.spring(response: 0.52, dampingFraction: 0.86)) {
+                                showLyricsMode = true
+                                showControls = true
+                            }
+                            resetControlsAutoHideTimer()
+                        } label: {
+                            Image(systemName: "quote.bubble")
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .frame(width: 48, height: 48)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            openMusicApp()
+                        } label: {
+                            Image(systemName: "airpodspro")
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.72))
+                                .frame(width: 48, height: 48)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showQueueSheet = true
+                        } label: {
+                            Image(systemName: "list.bullet")
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .frame(width: 48, height: 48)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
+                }
+                .padding(.horizontal, 26)
+                .padding(.bottom, 18)
             }
         }
     }
@@ -891,15 +1117,25 @@ struct FullScreenLyricsView: View {
             // Separated Liquid Glass Control Row: [Translation]  [Prev | Play/Pause | Next]  [Rotate to Landscape]
             HStack(spacing: 14) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        coord.showTranslation.toggle()
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    controlsAutoHideTask?.cancel()
+                    controlsAutoHideTask = nil
+                    withAnimation(.spring(response: 0.52, dampingFraction: 0.86)) {
+                        showLyricsMode.toggle()
+                        showControls = true
                     }
-                    resetControlsAutoHideTimer()
+                    if showLyricsMode {
+                        resetControlsAutoHideTimer()
+                    }
                 } label: {
-                    Image(systemName: "captions.bubble")
+                    Image(systemName: showLyricsMode ? "quote.bubble.fill" : "quote.bubble")
                         .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(coord.showTranslation ? .white : .white.opacity(0.50))
+                        .foregroundStyle(showLyricsMode ? Color.black.opacity(0.86) : .white.opacity(0.90))
                         .frame(width: 48, height: 48)
+                        .background(
+                            showLyricsMode ? AnyShapeStyle(Color.white.opacity(0.90)) : AnyShapeStyle(Color.clear),
+                            in: Circle()
+                        )
                         .contentShape(Circle())
                 }
                 .lfLiquidGlass(in: Circle())
