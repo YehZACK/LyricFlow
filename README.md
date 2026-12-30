@@ -1,6 +1,6 @@
 # AurisMUSIC
 
-**v2.0.17（Build 25）** · iPhone 同步歌詞、繁中翻譯與即時動態。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.18（Build 26）** · iPhone 同步歌詞、繁中翻譯與即時動態。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
 
 ## 首頁與收音機
 
@@ -70,6 +70,8 @@ xcrun swiftc -parse-as-library Shared/Models/LyricModels.swift Shared/Engine/Lyr
 鎖定畫面在 Xcode 26 配合 iOS 26 時使用 Liquid Glass，較早版本使用半透明材質。兩個畫面共用 ActivityKit 狀態。App 在可執行時以播放時間校正歌詞。切入背景後僅向系統請求一次有限的執行時間，依資料大小暫存下一句及最多 24 句後續歌詞。iOS 只提供一次過期時間，暫存資料只能在重繪時計算進度，無法排程逐句喚醒。若畫面停住，輕點歌詞卡可要求 App 重新同步。Apple Music 會重新讀取播放位置，其他來源使用最近一次同步的播放時間。若 App 已被終止或系統限制執行，請重新開啟 App。鎖屏動畫由 iOS 決定是否播放。目前沒有部署 APNs 歌詞推送。
 
 ## 主要功能
+
+- 直向歌詞右上角以 15 根音柱由左至右顯示低、中、高頻，每組五根。音波不會啟動麥克風。系統音樂庫允許讀取的本機無保護音檔透過 FFT 分析（35–250 Hz、250–2000 Hz、2–15 kHz）。串流、受保護曲目與其他無法讀取的音源採用播放進度和歌詞時間模擬，並非實測頻譜。
 
 - 支援 **Apple Music**、**Spotify** 連線播放，以及 **ShazamKit** 環境識歌模式（辨識到曲目後會自動關閉麥克風，歌快結束前再喚醒）。
 - 歌詞來源整合 Better Lyrics TTML、**LRCLIB** 與網易雲音樂，並依歌曲長度自動過濾時間軸誤差；若抓不準，也能在全螢幕提詞機的選單裡直接微調單曲的提前 / 延後時間。

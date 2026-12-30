@@ -338,17 +338,15 @@ struct FullScreenLyricsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    // Live Apple Music-style animated 6-bar audio waveform + More menu
+                    // Local spectrum or streaming timing visualization
                     HStack(spacing: 4) {
                         AppleMusicAudioWaveformView(
                             snapshot: coordinator.snapshot,
                             lyrics: coordinator.lyrics,
                             activeLineIndex: coordinator.activeLineIndex,
-                            offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs,
-                            palette: coordinator.artworkPalette
+                            offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
                         )
-                        .frame(width: 38, height: 40)
-                        .accessibilityLabel(coordinator.snapshot?.isPlaying == true ? "正在播放音訊" : "已暫停")
+                        .frame(width: 54, height: 40)
 
                         // More / Lyric Source Switcher, Font Size & Close Menu
                         Menu {
@@ -1922,41 +1920,88 @@ private struct AirPlayRoutePickerView: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
-// MARK: - Playback- & Vocal-Energy-Synced 3-Band Audio Waveform (Low / Mid / High)
+// MARK: - Low, mid and high frequency display
 private struct AppleMusicAudioWaveformView: View {
     let snapshot: PlaybackSnapshot?
     let lyrics: LyricsDocument?
     let activeLineIndex: Int?
     let offsetMs: Double
-    let palette: ArtworkPalette
+    @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var measured: [Double]?
 
-    private var isPlaying: Bool { snapshot?.isPlaying == true }
+    private var playing: Bool { snapshot?.isPlaying == true }
+    private var animate: Bool { playing && phase == .active && !reduceMotion }
+    private var key: String {
+        guard animate, let snapshot, snapshot.source == .appleMusic else { return "" }
+        return snapshot.trackID + "|" + snapshot.title
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { timeline in
-            let pos = snapshot?.currentPosition(at: timeline.date, offsetMs: offsetMs) ?? 0
-            let vocalEnergy = activeVocalEnergy(at: pos)
-            HStack(spacing: 2.8) {
-                ForEach(0..<6, id: \.self) { i in
-                    Capsule(style: .continuous)
-                        .frame(width: 2.8, height: barHeight(index: i, position: pos, vocalEnergy: vocalEnergy))
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate || measured != nil)) { time in
+            let pos = snapshot?.currentPosition(at: time.date, offsetMs: offsetMs) ?? 0
+            let vocal = activeVocalEnergy(at: pos)
+            HStack(spacing: 1.2) {
+                ForEach(0..<15, id: \.self) { i in
+                    Capsule()
+                        .frame(width: 2.35, height: height(i, pos, vocal))
                 }
             }
-            .foregroundStyle(
-                LinearGradient(
-                    colors: [
-                        palette.accent,
-                        palette.secondary.opacity(0.95),
-                        Color.white.opacity(0.86)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .frame(height: 22, alignment: .center)
-            .animation(.easeOut(duration: 0.14), value: isPlaying)
+            .frame(height: 28)
+            .foregroundStyle(LinearGradient(
+                colors: [Color(red: 0.38, green: 1, blue: 0.74), .cyan,
+                         Color(red: 0.16, green: 0.67, blue: 1)],
+                startPoint: .leading, endPoint: .trailing))
+            .shadow(color: .black.opacity(0.35), radius: 1)
+            .animation(reduceMotion ? nil : .linear(duration: 0.045), value: measured)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(!playing ? "已暫停" : (measured == nil ? "播放節奏示意" : "低、中、高頻音訊分析"))
+        .task(id: key) { await followLocalTrack() }
+    }
+
+    @MainActor private func followLocalTrack() async {
+        measured = nil
+        guard !key.isEmpty, let snapshot,
+              let item = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem,
+              String(item.persistentID) == snapshot.trackID,
+              !item.hasProtectedAsset, !item.isCloudItem, let url = item.assetURL,
+              url.isFileURL || url.scheme == "ipod-library",
+              let input = try? await LyricSpectrumInput(url: url) else { return }
+        while !Task.isCancelled, let live = coordinator.snapshot,
+              live.source == .appleMusic, live.trackID == snapshot.trackID, live.isPlaying {
+            let values = await input.frame(at: live.currentPosition())
+            guard !Task.isCancelled else { return }
+            measured = values
+            if values == nil { return }
+            try? await Task.sleep(nanoseconds: 35_000_000)
+        }
+    }
+
+    private func height(_ i: Int, _ t: Double, _ vocal: Double) -> CGFloat {
+        guard playing else { return 2.4 }
+        if reduceMotion { return CGFloat([8, 14, 19, 12, 7][i % 5]) }
+        let value: Double
+        if let measured {
+            value = measured[i]
+        } else {
+            // Streaming metadata has no samples. Use three illustrative envelopes.
+            let shift = Double(i % 5) * 0.54
+            let shape = 1 - abs(Double(i % 5) - 2) * 0.115
+            let wave = 0.5 + 0.5 * sin(t * 5.4 + shift)
+            switch i / 5 {
+            case 0:
+                let swell = pow(0.5 + 0.5 * sin(t * 9.3 + 0.3 * shift), 2)
+                value = shape * (0.14 + 0.60 * swell + 0.2 * wave)
+            case 1:
+                value = shape * (0.1 + vocal * (0.46 + 0.44 * wave))
+            default:
+                let sparkle = pow(0.5 + 0.5 * sin(t * 19 + shift), 3)
+                value = shape * (0.08 + 0.24 * wave + 0.45 * sparkle * vocal)
+            }
+        }
+        return 2.4 + CGFloat(value) * 25.6
     }
 
     /// Estimates current vocal presence from synced lyric / TTML word timing.
@@ -1984,39 +2029,6 @@ private struct AppleMusicAudioWaveformView: View {
         return 0.18
     }
 
-    private func barHeight(index: Int, position pos: TimeInterval, vocalEnergy: Double) -> CGFloat {
-        guard isPlaying else { return 3.2 }
-        if reduceMotion {
-            let staticHeights: [CGFloat] = [13, 8, 6, 9, 11, 7]
-            return staticHeights[index]
-        }
-        // Locked to real song playback time (120 BPM beat grid = 2.0 beats/sec)
-        let beat = pos * 2.0
-        let subKick = pow(max(0.0, sin(beat * .pi)), 2.2)
-
-        let energy: Double
-        switch index {
-        case 0: // Sub-bass / Kick
-            energy = 0.28 + subKick * 0.72
-        case 1: // Bass body
-            let bass = 0.5 + 0.5 * sin(beat * .pi * 0.5 + 0.6)
-            energy = 0.22 + (subKick * 0.45 + bass * 0.35)
-        case 2: // Low-mid / Vocal chest
-            let mod = 0.65 + 0.35 * sin(pos * 5.2 + 0.9)
-            energy = vocalEnergy * 0.72 * mod
-        case 3: // Mid / Vocal core
-            let mod = 0.60 + 0.40 * sin(pos * 7.8 + 2.1)
-            energy = vocalEnergy * 0.92 * mod
-        case 4: // High-mid / Presence
-            let shimmer = 0.5 + 0.5 * sin(pos * 11.4 + 1.3)
-            energy = (vocalEnergy * 0.62 + subKick * 0.20) * (0.45 + 0.55 * shimmer)
-        default: // Air / Hi-hat treble
-            let hat = pow(0.5 + 0.5 * sin(beat * .pi * 2.0 + 0.4), 1.8)
-            energy = (vocalEnergy * 0.42 + hat * 0.38)
-        }
-        let clamped = min(1.0, max(0.0, energy))
-        return CGFloat(3.4 + clamped * 16.6)
-    }
 }
 
 // MARK: - High-Contrast Apple Music Jelly Backdrop (Deep Shadows + Luminous Pulsing Highlights)
