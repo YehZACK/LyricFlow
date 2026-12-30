@@ -39,15 +39,15 @@ extension View {
                 shape.strokeBorder(
                     LinearGradient(
                         stops: [
-                            .init(color: .white.opacity(0.42), location: 0.0),
-                            .init(color: .white.opacity(0.12), location: 0.45),
+                            .init(color: .white.opacity(0.22), location: 0.0),
+                            .init(color: .white.opacity(0.08), location: 0.45),
                             .init(color: .white.opacity(0.06), location: 0.72),
-                            .init(color: .white.opacity(0.26), location: 1.0)
+                            .init(color: .white.opacity(0.14), location: 1.0)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.85
+                    lineWidth: 0.55
                 )
             )
             .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
@@ -66,7 +66,7 @@ extension View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.7
+                    lineWidth: 0.5
                 )
             )
     }

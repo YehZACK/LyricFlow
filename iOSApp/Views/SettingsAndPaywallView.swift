@@ -184,13 +184,9 @@ struct SettingsAndPaywallView: View {
                         dismiss()
                     } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.primary)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Circle())
-                            .lfLiquidGlass(in: Circle())
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel("關閉設定")
                 }
             }

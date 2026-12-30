@@ -93,14 +93,14 @@ private struct LFCardModifier: ViewModifier {
                     .strokeBorder(
                         LinearGradient(
                             stops: [
-                                .init(color: isDark ? .white.opacity(0.14) : .white.opacity(0.95), location: 0.0),
-                                .init(color: LFDesign.hairline, location: 0.35),
-                                .init(color: LFDesign.hairline, location: 1.0)
+                                .init(color: isDark ? .white.opacity(0.06) : .white.opacity(0.85), location: 0.0),
+                                .init(color: LFDesign.hairline.opacity(0.6), location: 0.35),
+                                .init(color: LFDesign.hairline.opacity(0.5), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
-                        lineWidth: 0.8
+                        lineWidth: 0.5
                     )
             )
             .shadow(
@@ -585,37 +585,23 @@ struct MainDashboardView: View {
             }()
 
             ZStack(alignment: .leading) {
-                // Continuous draggable Liquid Glass sliding lens pill
+                // Continuous draggable Liquid Glass sliding lens pill (no harsh double border, cleanly inset)
                 Capsule()
                     .fill(
                         isDark
-                            ? Color.white.opacity(isDraggingTabBar ? 0.20 : 0.14)
+                            ? Color.white.opacity(isDraggingTabBar ? 0.19 : 0.14)
                             : Color.white.opacity(isDraggingTabBar ? 0.98 : 0.92)
                     )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: isDark ? .white.opacity(isDraggingTabBar ? 0.52 : 0.32) : .white, location: 0.0),
-                                        .init(color: isDark ? .white.opacity(0.08) : .black.opacity(0.05), location: 1.0)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: isDraggingTabBar ? 1.1 : 0.8
-                            )
-                    )
                     .shadow(
-                        color: LFDesign.shadowPrimary.opacity(isDark ? (isDraggingTabBar ? 0.42 : 0.30) : (isDraggingTabBar ? 0.14 : 0.08)),
-                        radius: isDraggingTabBar ? 10 : 6,
+                        color: Color.black.opacity(isDark ? (isDraggingTabBar ? 0.28 : 0.18) : (isDraggingTabBar ? 0.10 : 0.06)),
+                        radius: isDraggingTabBar ? 8 : 5,
                         x: 0,
-                        y: isDraggingTabBar ? 5 : 3
+                        y: 2
                     )
                     .frame(width: pillWidth, height: pillHeight)
                     .scaleEffect(
-                        x: (!reduceMotion && isDraggingTabBar) ? 1.08 : 1.0,
-                        y: (!reduceMotion && isDraggingTabBar) ? 1.06 : 1.0
+                        x: (!reduceMotion && isDraggingTabBar) ? 1.035 : 1.0,
+                        y: (!reduceMotion && isDraggingTabBar) ? 1.025 : 1.0
                     )
                     .position(x: clampedCenterX, y: geo.size.height / 2)
                     .animation(
@@ -691,23 +677,8 @@ struct MainDashboardView: View {
             )
         }
         .frame(height: 62)
+        .clipShape(Capsule())
         .lfLiquidGlass(in: Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    LinearGradient(
-                        stops: [
-                            .init(color: isDark ? .white.opacity(0.24) : .white.opacity(0.95), location: 0.0),
-                            .init(color: isDark ? .white.opacity(0.06) : .black.opacity(0.05), location: 0.55),
-                            .init(color: isDark ? .white.opacity(0.14) : .white.opacity(0.55), location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.75
-                )
-                .allowsHitTesting(false)
-        )
         .shadow(
             color: LFDesign.shadowPrimary.opacity(isDark ? 0.36 : 0.085),
             radius: 12,

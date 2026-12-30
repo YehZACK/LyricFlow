@@ -1182,7 +1182,7 @@ struct FullScreenLyricsView: View {
                 )
                 .overlay(
                     Circle()
-                        .strokeBorder(Color.white.opacity(coordinator.showTranslation ? 0 : 0.22), lineWidth: 0.8)
+                        .strokeBorder(Color.white.opacity(coordinator.showTranslation ? 0 : 0.12), lineWidth: 0.5)
                 )
                 .contentShape(Circle())
             }
@@ -1201,7 +1201,7 @@ struct FullScreenLyricsView: View {
                     .foregroundStyle(Color.white.opacity(0.94))
                     .frame(width: 42, height: 42)
                     .background(Circle().fill(Color.white.opacity(0.16)))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
                     .contentShape(Circle())
             }
             .buttonStyle(AppleMusicCircleButtonStyle())
