@@ -48,7 +48,6 @@ struct FullScreenLyricsView: View {
     @State private var importMessage: String?
     @State private var confirmingRemoval = false
     @State private var importing = false
-    @Namespace private var artworkMorphNamespace
 
     var body: some View {
         GeometryReader { safeGeo in
@@ -117,6 +116,9 @@ struct FullScreenLyricsView: View {
                         }
                     }
                     .frame(width: safeGeo.size.width, height: safeGeo.size.height, alignment: .top)
+
+                    // Single persistent hero album artwork — ONE view instance, zero doubling/ghosting on Cover <-> Lyrics morph
+                    portraitHeroArtwork(safeSize: safeGeo.size, dockReservedHeight: dockReservedHeight)
 
                     // Single pinned bottom player dock — NEVER shifts vertically on Cover <-> Lyrics switch
                     if !showLyricsMode || showControls {
@@ -342,15 +344,9 @@ struct FullScreenLyricsView: View {
             // Always-visible Apple Music-style frameless album header (Portrait only; never auto-hides)
             if !isLandscape {
                 HStack(spacing: 14) {
-                    Button(action: switchPlayerMode) {
-                        albumThumbnail
-                            .frame(width: 70, height: 70)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .matchedGeometryEffect(id: "heroAlbumArtwork", in: artworkMorphNamespace, properties: reduceMotion ? [] : .frame)
-                            .shadow(color: .black.opacity(0.30), radius: 10, y: 4)
-                    }
-                    .accessibilityLabel("顯示專輯封面")
-                    .buttonStyle(.plain)
+                    Color.clear
+                        .frame(width: 70, height: 70)
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 3) {
                         AppleMusicMarqueeText(
@@ -431,12 +427,44 @@ struct FullScreenLyricsView: View {
         }
     }
 
-    // MARK: - Portrait player (Classic Apple Music Square Artwork with Pause-Shrink Animation)
+    // MARK: - Portrait cover stage spacer (actual artwork lives as ONE persistent hero view in ZStack)
     private var coverStage: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 8)
+            .padding(.bottom, 14)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// Single persistent album artwork view shared by both Portrait Cover & Lyrics modes.
+    /// Guarantees ZERO doubling/ghosting because SwiftUI animates one view's frame, position, scale & shadow.
+    private func portraitHeroArtwork(safeSize: CGSize, dockReservedHeight: CGFloat) -> some View {
         let isPlaying = coordinator.snapshot?.isPlaying == true
-        return GeometryReader { area in
-            let side = min(area.size.width - 52, area.size.height - 16)
-            let artSize = max(180, side)
+        let headerRowY: CGFloat = 25 + 4 + 4 + 35 // grabber(25) + VStack spacing(4) + top pad(4) + half thumb(35)
+        let headerThumbX: CGFloat = 30 + 35       // leading pad(30) + half thumb(35)
+        let headerThumbSize: CGFloat = 70
+
+        let coverTopY: CGFloat = 21 + 8           // grabber(21) + coverStage top pad(8)
+        let coverFooterHeight: CGFloat = 64       // title/artist/ellipsis(52) + bottom pad(12)
+        let stageH = max(180, safeSize.height - dockReservedHeight - coverFooterHeight - coverTopY - 14)
+        let coverArtSize = max(180, min(safeSize.width - 52, stageH - 16))
+        let coverCenterX = safeSize.width / 2
+        let coverCenterY = coverTopY + stageH / 2
+
+        let targetSize = showLyricsMode ? headerThumbSize : coverArtSize
+        let targetX = showLyricsMode ? headerThumbX : coverCenterX
+        let targetY = showLyricsMode ? headerRowY : coverCenterY
+        let targetScale: CGFloat = (!showLyricsMode && !reduceMotion && !isPlaying) ? 0.84 : 1.0
+        let targetShadowOpacity: Double = showLyricsMode ? 0.30 : (isPlaying ? 0.44 : 0.24)
+        let targetShadowRadius: CGFloat = showLyricsMode ? 10 : (isPlaying ? 26 : 10)
+        let targetShadowY: CGFloat = showLyricsMode ? 4 : (isPlaying ? 14 : 4)
+
+        return Button {
+            if showLyricsMode {
+                switchPlayerMode()
+            }
+        } label: {
             Group {
                 if let image = coordinator.artworkImage {
                     Image(uiImage: image)
@@ -446,27 +474,23 @@ struct FullScreenLyricsView: View {
                     placeholderArtwork
                 }
             }
-            .frame(width: artSize, height: artSize)
+            .frame(width: targetSize, height: targetSize)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .matchedGeometryEffect(id: "heroAlbumArtwork", in: artworkMorphNamespace,
-                                   properties: reduceMotion ? [] : .frame)
-            .shadow(
-                color: .black.opacity(isPlaying ? 0.44 : 0.24),
-                radius: isPlaying ? 26 : 10,
-                x: 0,
-                y: isPlaying ? 14 : 4
-            )
-            .scaleEffect((!reduceMotion && !isPlaying) ? 0.84 : 1.0)
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.50, dampingFraction: 0.68),
-                value: isPlaying
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .shadow(color: .black.opacity(targetShadowOpacity), radius: targetShadowRadius, x: 0, y: targetShadowY)
+            .scaleEffect(targetScale)
         }
-        .padding(.top, 8)
-        .padding(.bottom, 14)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .buttonStyle(.plain)
+        .allowsHitTesting(showLyricsMode)
+        .accessibilityLabel(showLyricsMode ? "顯示專輯封面" : "專輯封面")
+        .position(x: targetX, y: targetY)
+        .animation(
+            reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.48, dampingFraction: 0.84),
+            value: showLyricsMode
+        )
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.50, dampingFraction: 0.68),
+            value: isPlaying
+        )
     }
 
     private var edgeStops: [Gradient.Stop] {
