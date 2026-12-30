@@ -65,6 +65,7 @@ public final class AppCoordinator {
     public var isShuffleEnabled: Bool = false
     public var repeatMode: PlaybackRepeatMode = .off
     public var trackCredits: TrackCreditsInfo?
+    public var audioFormat: AudioFormatInfo?
     public var upNextTrack: UpNextTrackInfo?
     public var upNextQueue: [UpNextTrackInfo] = []
     public var artworkImage: UIImage?
@@ -184,6 +185,7 @@ public final class AppCoordinator {
         isMarkedInstrumental = false
         isFavorite = false
         trackCredits = nil
+        audioFormat = nil
         upNextTrack = nil
         upNextQueue = []
         artworkImage = nil
@@ -550,8 +552,13 @@ public final class AppCoordinator {
             guard let self, self.selectedSource == .appleMusic else { return }
             if self.upNextQueue != list { self.upNextQueue = list }
         }
+        appleMusic.onAudioFormatChanged = { [weak self] format in
+            guard let self, self.selectedSource == .appleMusic else { return }
+            if self.audioFormat != format { self.audioFormat = format }
+        }
         spotify.onSnapshot = { [weak self] snap in
             guard let self, self.selectedSource == .spotify else { return }
+            self.audioFormat = snap != nil ? AudioFormatInfo(label: "Spotify 串流音訊", iconName: "waveform") : nil
             self.handleSnapshot(snap)
         }
         spotify.onStatusChange = { [weak self] msg in

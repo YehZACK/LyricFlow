@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import MediaPlayer
 import MusicKit
@@ -7,6 +8,16 @@ public enum PlaybackRepeatMode: String, Sendable, Equatable {
     case off
     case all
     case one
+}
+
+public struct AudioFormatInfo: Sendable, Equatable {
+    public let label: String
+    public let iconName: String
+
+    public init(label: String, iconName: String = "waveform") {
+        self.label = label
+        self.iconName = iconName
+    }
 }
 
 public struct TrackCreditsInfo: Sendable, Equatable {
@@ -54,10 +65,13 @@ public final class AppleMusicMonitor {
     public var onTrackCredits: ((TrackCreditsInfo?) -> Void)?
     public var onUpNextChanged: ((UpNextTrackInfo?) -> Void)?
     public var onUpNextQueueChanged: (([UpNextTrackInfo]) -> Void)?
+    public var onAudioFormatChanged: ((AudioFormatInfo?) -> Void)?
 
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var observers: [NSObjectProtocol] = []
     private var upNextTask: Task<Void, Never>?
+    private var audioFormatTask: Task<Void, Never>?
+    private var lastFormatIdentity: String?
     private var queueIdentity: [String]?
     private var lastShuffle: Bool?
 
@@ -143,6 +157,9 @@ public final class AppleMusicMonitor {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
         lastShuffle = nil
+        audioFormatTask?.cancel()
+        audioFormatTask = nil
+        lastFormatIdentity = nil
         clearQueue()
         player.endGeneratingPlaybackNotifications()
     }
@@ -163,6 +180,8 @@ public final class AppleMusicMonitor {
             onSnapshot?(nil)
             onArtwork?(nil)
             onTrackCredits?(nil)
+            onAudioFormatChanged?(nil)
+            lastFormatIdentity = nil
             clearQueue()
             syncPlaybackModes()
             return
@@ -202,10 +221,67 @@ public final class AppleMusicMonitor {
             releaseYear: releaseYear
         )
         onTrackCredits?(credits)
+        syncAudioFormat(for: item)
         syncUpNextQueue(for: item)
 
         onSnapshot?(snapshot)
         syncPlaybackModes()
+    }
+
+
+    /// Resolves audio format badge (Dolby Atmos / Hi-Res Lossless / Lossless / AAC)
+    /// using MusicKit catalog audioVariants with AVAudioSession fallback.
+    private func syncAudioFormat(for item: MPMediaItem) {
+        let title = item.title ?? ""
+        let artist = item.artist ?? ""
+        let identity = "\(item.persistentID)|\(title)|\(artist)"
+        guard identity != lastFormatIdentity else { return }
+        lastFormatIdentity = identity
+        audioFormatTask?.cancel()
+
+        let session = AVAudioSession.sharedInstance()
+        let sr = session.sampleRate
+        let baseline: AudioFormatInfo = sr >= 88200
+            ? AudioFormatInfo(label: "高解析度音訊", iconName: "waveform")
+            : AudioFormatInfo(label: "保真壓縮", iconName: "waveform")
+        onAudioFormatChanged?(baseline)
+
+        guard !title.isEmpty else { return }
+        audioFormatTask = Task { [weak self] in
+            guard MusicAuthorization.currentStatus == .authorized else { return }
+            do {
+                var request = MusicCatalogSearchRequest(
+                    term: "\(title) \(artist)".trimmingCharacters(in: .whitespaces),
+                    types: [Song.self]
+                )
+                request.limit = 5
+                let response = try await request.response()
+                guard !Task.isCancelled, let self, self.lastFormatIdentity == identity else { return }
+
+                let normTitle = title.lowercased()
+                let matched = response.songs.first { song in
+                    song.title.lowercased() == normTitle
+                } ?? response.songs.first
+
+                if let variants = matched?.audioVariants, !variants.isEmpty {
+                    let info: AudioFormatInfo
+                    if variants.contains(.dolbyAtmos) {
+                        info = AudioFormatInfo(label: "杜比全景聲", iconName: "dot.radiowaves.left.and.right")
+                    } else if variants.contains(.highResolutionLossless) {
+                        info = AudioFormatInfo(label: "高解析度保真壓縮", iconName: "waveform")
+                    } else if variants.contains(.lossless) {
+                        info = AudioFormatInfo(label: "保真壓縮", iconName: "waveform")
+                    } else if variants.contains(.dolbyAudio) {
+                        info = AudioFormatInfo(label: "杜比音訊", iconName: "waveform")
+                    } else {
+                        info = AudioFormatInfo(label: "AAC", iconName: "waveform")
+                    }
+                    self.onAudioFormatChanged?(info)
+                }
+            } catch {
+                // Keep baseline format quietly on network/catalog error
+            }
+        }
     }
 
     /// Resolves the next track in album order:
