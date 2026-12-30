@@ -60,8 +60,10 @@ struct FullScreenLyricsView: View {
 
             VStack(spacing: 0) {
                 if isLandscape {
-                    topHeaderBar(isLandscape: true)
-                    landscapeBody(size: safeGeo.size)
+                    ZStack(alignment: .top) {
+                        landscapeBody(size: safeGeo.size)
+                        topHeaderBar(isLandscape: true)
+                    }
                 } else if showLyricsMode {
                     topHeaderBar(isLandscape: false)
                     ZStack(alignment: .bottom) {
@@ -284,8 +286,8 @@ struct FullScreenLyricsView: View {
             ZStack {
                 VStack {
                     Capsule()
-                        .fill(Color.primary.opacity(0.36))
-                        .frame(width: 48, height: 5)
+                        .fill(Color.white.opacity(isLandscape ? 0.36 : 0.36))
+                        .frame(width: isLandscape ? 58 : 48, height: isLandscape ? 4.5 : 5)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -309,8 +311,8 @@ struct FullScreenLyricsView: View {
                 )
 
             }
-            .frame(height: isLandscape ? 18 : 22)
-            .padding(.top, 3)
+            .frame(height: isLandscape ? 24 : 22)
+            .padding(.top, isLandscape ? 10 : 3)
 
             // Always-visible Apple Music-style frameless album header (Portrait only; never auto-hides)
             if !isLandscape {
@@ -596,99 +598,99 @@ struct FullScreenLyricsView: View {
         }
     }
 
-    // MARK: - Apple Music Style Landscape Split-Screen (Matches Screenshots 2 & 3)
+    // MARK: - Apple Music Style Landscape Split-Screen
     private func landscapeBody(size: CGSize) -> some View {
         @Bindable var coord = coordinator
-        let artSize = min(max(size.height - 40, 210), size.width * 0.40)
+        let artSize = min(max(size.height - 68, 210), size.width * 0.42)
+        let coverTopInset = max(28, (size.height - artSize) / 2)
 
-        return HStack(spacing: 30) {
-            // Left Column: Large clean Apple Music square album cover (tap to open Apple Music)
-            VStack {
-                Spacer(minLength: 0)
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    openMusicApp()
-                } label: {
-                    albumThumbnail
-                        .frame(width: artSize, height: artSize)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .shadow(color: .black.opacity(0.42), radius: 22, y: 10)
-                }
-                .buttonStyle(.plain)
-                Spacer(minLength: 0)
+        return HStack(alignment: .top, spacing: 36) {
+            // Left Column: Vertically centered Apple Music square album cover
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                openMusicApp()
+            } label: {
+                albumThumbnail
+                    .frame(width: artSize, height: artSize)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: .black.opacity(0.38), radius: 20, y: 10)
             }
-            .padding(.leading, 8)
+            .buttonStyle(.plain)
+            .padding(.top, coverTopInset)
 
-            // Right Column: Header (Title/Artist + Rotate + `...`) | Full Lyrics | Tap-to-reveal Bottom Controls
+            // Right Column: Header aligned just below cover top | Lyrics | Tap-to-reveal Controls
             VStack(spacing: 0) {
-                // Always-visible sleek Apple Music top row
-                HStack(spacing: 12) {
+                // Always-visible Apple Music landscape header aligned to album cover top
+                HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         AppleMusicMarqueeText(
                             text: coordinator.snapshot?.title ?? "等待播放音樂",
-                            font: .system(size: 18, weight: .semibold),
-                            color: Color.primary
+                            font: .system(size: 19, weight: .bold),
+                            color: Color.white
                         )
                         AppleMusicMarqueeText(
                             text: coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue,
-                            font: .system(size: 15, weight: .regular),
-                            color: Color.primary.opacity(0.68)
+                            font: .system(size: 17, weight: .regular),
+                            color: Color.white.opacity(0.62)
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        toggleOrientation(currentlyLandscape: true)
-                    } label: {
-                        Image(systemName: "rectangle.portrait.rotate")
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(Color.primary.opacity(0.90))
-                            .frame(width: 42, height: 42)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-
-                    Menu {
-                        fileMenu
-                        Divider()
-                        Button("切回直向模式", systemImage: "rectangle.portrait.rotate") {
+                    HStack(spacing: 4) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             toggleOrientation(currentlyLandscape: true)
+                        } label: {
+                            Image(systemName: "rectangle.portrait.rotate")
+                                .font(.system(size: 19, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.92))
+                                .frame(width: 40, height: 40)
+                                .contentShape(Circle())
                         }
-                        searchLyricsButton
-                        Divider()
-                        Button("歌詞提前 0.5 秒", systemImage: "backward.frame") {
-                            coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
-                        }
-                        Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
-                            coordinator.updateTrackOffset(coordinator.trackOffsetMs + 500)
-                        }
-                        if coordinator.trackOffsetMs != 0 {
-                            Button("重置歌詞時間（目前 \(Int(coordinator.trackOffsetMs))ms）", systemImage: "arrow.uturn.backward") {
-                                coordinator.updateTrackOffset(0)
+                        .buttonStyle(AppleMusicCircleButtonStyle())
+                        .accessibilityLabel("切回直向模式")
+
+                        Menu {
+                            fileMenu
+                            Divider()
+                            Button("切回直向模式", systemImage: "rectangle.portrait.rotate") {
+                                toggleOrientation(currentlyLandscape: true)
                             }
+                            searchLyricsButton
+                            Divider()
+                            Button("歌詞提前 0.5 秒", systemImage: "backward.frame") {
+                                coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
+                            }
+                            Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
+                                coordinator.updateTrackOffset(coordinator.trackOffsetMs + 500)
+                            }
+                            if coordinator.trackOffsetMs != 0 {
+                                Button("重置歌詞時間（目前 \(Int(coordinator.trackOffsetMs))ms）", systemImage: "arrow.uturn.backward") {
+                                    coordinator.updateTrackOffset(0)
+                                }
+                            }
+                            Divider()
+                            Button("小字") { baseFontSize = 23 }
+                            Button("標準") { baseFontSize = 28 }
+                            Button("大字") { baseFontSize = 33 }
+                            Divider()
+                            openMusicMenuItem
+                            Button("關閉提詞機", systemImage: "chevron.down") {
+                                dismissLyrics(wasLandscape: true)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.92))
+                                .frame(width: 40, height: 40)
+                                .contentShape(Circle())
                         }
-                        Divider()
-                        Button("小字") { baseFontSize = 23 }
-                        Button("標準") { baseFontSize = 28 }
-                        Button("大字") { baseFontSize = 33 }
-                        Divider()
-                        openMusicMenuItem
-                        Button("關閉提詞機", systemImage: "chevron.down") {
-                            dismissLyrics(wasLandscape: true)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Color.primary.opacity(0.90))
-                            .frame(width: 42, height: 42)
-                            .contentShape(Circle())
                     }
                 }
-                .padding(.top, 2)
-                .padding(.bottom, 6)
+                .padding(.top, coverTopInset + 10)
+                .padding(.bottom, 10)
 
-                // Lyrics canvas with tap-to-reveal auto-hiding floating control bar (Screenshot 3)
+                // Lyrics canvas with smooth top/bottom fade & tap-to-reveal floating control bar
                 ZStack(alignment: .bottom) {
                     lyricsScrollCanvas
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -696,19 +698,23 @@ struct FullScreenLyricsView: View {
                             LinearGradient(
                                 stops: showControls
                                     ? [
-                                        .init(color: .black, location: 0.0),
-                                        .init(color: .black, location: 0.56),
-                                        .init(color: .clear, location: 0.78),
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .black, location: 0.06),
+                                        .init(color: .black, location: 0.52),
+                                        .init(color: .clear, location: 0.76),
                                         .init(color: .clear, location: 1.0)
                                     ]
                                     : [
-                                        .init(color: .black, location: 0.0),
-                                        .init(color: .black, location: 1.0)
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .black, location: 0.06),
+                                        .init(color: .black, location: 0.84),
+                                        .init(color: .clear, location: 1.0)
                                     ],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
                         }
+                        .animation(.easeInOut(duration: 0.25), value: showControls)
                         .clipped()
                         .contentShape(Rectangle())
                         .onTapGesture {
@@ -720,10 +726,11 @@ struct FullScreenLyricsView: View {
                         }
 
                     if showControls {
-                        VStack(spacing: 10) {
+                        VStack(spacing: 12) {
                             if let snap = coordinator.snapshot, snap.duration > 0 {
                                 PlaybackProgressBar(
                                     snapshot: snap,
+                                    audioFormat: coordinator.audioFormat,
                                     onSeek: { targetTime in
                                         coordinator.seek(to: targetTime)
                                         resetControlsAutoHideTimer()
@@ -731,64 +738,71 @@ struct FullScreenLyricsView: View {
                                 )
                             }
 
-                            HStack(spacing: 14) {
+                            HStack(spacing: 16) {
                                 Button {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
                                         coord.showTranslation.toggle()
                                     }
                                     resetControlsAutoHideTimer()
                                 } label: {
-                                    Image(systemName: "captions.bubble")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(coord.showTranslation ? Color.primary : Color.primary.opacity(0.50))
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Circle())
+                                    Group {
+                                        if #available(iOS 17.4, *) {
+                                            Image(systemName: "translate")
+                                                .font(.system(size: 16, weight: .semibold))
+                                        } else {
+                                            Image(systemName: coord.showTranslation ? "captions.bubble.fill" : "captions.bubble")
+                                                .font(.system(size: 16, weight: .semibold))
+                                        }
+                                    }
+                                    .foregroundStyle(coord.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.92))
+                                    .frame(width: 40, height: 40)
+                                    .background(
+                                        Circle()
+                                            .fill(coord.showTranslation ? Color.white.opacity(0.92) : Color.white.opacity(0.16))
+                                    )
+                                    .contentShape(Circle())
                                 }
-                                .lfLiquidGlass(in: Circle())
-                                .buttonStyle(.plain)
+                                .buttonStyle(AppleMusicCircleButtonStyle())
 
                                 Spacer(minLength: 4)
 
-                                if coordinator.selectedSource == .appleMusic {
-                                    HStack(spacing: 10) {
-                                        Button {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            coordinator.appleMusic.previousTrack()
-                                            resetControlsAutoHideTimer()
-                                        } label: {
-                                            Image(systemName: "backward.fill")
-                                                .font(.system(size: 18))
-                                                .frame(width: 42, height: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        Button {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            coordinator.appleMusic.togglePlayPause()
-                                            resetControlsAutoHideTimer()
-                                        } label: {
-                                            Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
-                                                .font(.system(size: 22))
-                                                .frame(width: 46, height: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        Button {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            coordinator.appleMusic.nextTrack()
-                                            resetControlsAutoHideTimer()
-                                        } label: {
-                                            Image(systemName: "forward.fill")
-                                                .font(.system(size: 18))
-                                                .frame(width: 42, height: 44)
-                                                .contentShape(Rectangle())
-                                        }
+                                HStack(spacing: 28) {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        coordinator.previousTrack()
+                                        resetControlsAutoHideTimer()
+                                    } label: {
+                                        Image(systemName: "backward.fill")
+                                            .font(.system(size: 22, weight: .semibold))
+                                            .frame(width: 44, height: 44)
                                     }
-                                    .foregroundStyle(Color.primary)
-                                    .buttonStyle(.plain)
-                                    .padding(.horizontal, 10)
-                                    .frame(height: 44)
-                                    .lfLiquidGlass(in: Capsule())
+                                    .buttonStyle(AppleMusicTransportButtonStyle())
+
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                        coordinator.togglePlayPause()
+                                        resetControlsAutoHideTimer()
+                                    } label: {
+                                        Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
+                                            .font(.system(size: 28, weight: .bold))
+                                            .contentTransition(.symbolEffect(.replace))
+                                            .frame(width: 48, height: 48)
+                                    }
+                                    .buttonStyle(AppleMusicTransportButtonStyle())
+
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        coordinator.nextTrack()
+                                        resetControlsAutoHideTimer()
+                                    } label: {
+                                        Image(systemName: "forward.fill")
+                                            .font(.system(size: 22, weight: .semibold))
+                                            .frame(width: 44, height: 44)
+                                    }
+                                    .buttonStyle(AppleMusicTransportButtonStyle())
                                 }
+                                .foregroundStyle(Color.white)
 
                                 Spacer(minLength: 4)
 
@@ -797,26 +811,37 @@ struct FullScreenLyricsView: View {
                                     showQueueSheet = true
                                     resetControlsAutoHideTimer()
                                 } label: {
-                                    Image(systemName: "list.bullet")
-                                        .font(.system(size: 17, weight: .medium))
-                                        .foregroundStyle(Color.primary.opacity(0.92))
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Circle())
+                                    ZStack(alignment: .topTrailing) {
+                                        Image(systemName: "list.bullet")
+                                            .font(.system(size: 18, weight: .semibold))
+                                            .foregroundStyle(Color.white.opacity(0.90))
+                                            .frame(width: 40, height: 40)
+
+                                        if let badgeIcon = queueBadgeSymbol {
+                                            Image(systemName: badgeIcon)
+                                                .font(.system(size: 8.5, weight: .bold))
+                                                .foregroundStyle(Color.white)
+                                                .frame(width: 16, height: 16)
+                                                .background(Circle().fill(Color.white.opacity(0.26)))
+                                                .offset(x: 3, y: -1)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                .lfLiquidGlass(in: Circle())
-                                .buttonStyle(.plain)
+                                .buttonStyle(AppleMusicCircleButtonStyle())
                             }
                         }
                         .padding(.top, 10)
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 10)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 6)
+        .padding(.leading, 20)
+        .padding(.trailing, 24)
+        .frame(width: size.width, height: size.height, alignment: .top)
     }
 
     private func toggleOrientation(currentlyLandscape: Bool) {
