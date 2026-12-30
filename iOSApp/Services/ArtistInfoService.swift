@@ -172,7 +172,7 @@ final class ArtistInfoService {
         guard let url = comps?.url else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
-        req.setValue("AurisMUSIC/2.0.11 (iOS)", forHTTPHeaderField: "User-Agent")
+        req.setValue("AurisMUSIC/2.0.12 (iOS)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
@@ -320,7 +320,7 @@ final class ArtistInfoService {
         }
         var req = URLRequest(url: url)
         req.timeoutInterval = 5
-        req.setValue("AurisMUSIC/2.0.11 (iOS)", forHTTPHeaderField: "User-Agent")
+        req.setValue("AurisMUSIC/2.0.12 (iOS)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,

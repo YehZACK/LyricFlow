@@ -27,6 +27,22 @@ struct LFGlassContainer<Content: View>: View {
     }
 }
 
+/// Tactile press-feedback style (press scales to 0.94, springs back cleanly with stiffness 300 / damping 26).
+struct LFChipPressButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.94 : 1.0)
+            .animation(
+                reduceMotion
+                    ? .easeOut(duration: 0.1)
+                    : .interpolatingSpring(stiffness: 300, damping: 26),
+                value: configuration.isPressed
+            )
+    }
+}
+
 extension View {
     /// Interactive Liquid Glass surface for custom shapes (circles, pills, rounded badges).
     @ViewBuilder
@@ -56,6 +72,19 @@ extension View {
         #else
         lfFallbackGlassCard(in: shape)
         #endif
+    }
+
+    /// Non-pressable informational badge (no drop shadow, 1px inner border, soft status tint).
+    /// Visually distinguishes status tags from pressable Liquid Glass buttons.
+    func lfInfoBadge(tint: Color = .secondary) -> some View {
+        self
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.12), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(tint.opacity(0.22), lineWidth: 0.75)
+            )
     }
 
     /// Official iOS 26 translucent Liquid Glass button (`.buttonStyle(.glass)`).
@@ -114,7 +143,7 @@ extension View {
                 shape.strokeBorder(
                     LinearGradient(
                         stops: [
-                            .init(color: .white.opacity(0.22), location: 0.0),
+                            .init(color: .white.opacity(0.25), location: 0.0),
                             .init(color: .white.opacity(0.08), location: 0.45),
                             .init(color: .white.opacity(0.06), location: 0.72),
                             .init(color: .white.opacity(0.14), location: 1.0)
@@ -122,10 +151,13 @@ extension View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.55
+                    lineWidth: 0.6
                 )
             )
-            .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+            // Multi-layer micro-elevation: contact shadow + hairline edge + soft lift
+            .shadow(color: .black.opacity(0.05), radius: 0.8, x: 0, y: 1)
+            .shadow(color: .black.opacity(0.02), radius: 0.5, x: 0, y: 0)
+            .shadow(color: .black.opacity(0.20), radius: 7, x: 0, y: 4)
     }
 
     private func lfFallbackGlassCard<S: InsettableShape>(in shape: S) -> some View {
@@ -137,11 +169,11 @@ extension View {
             .overlay(
                 shape.strokeBorder(
                     LinearGradient(
-                        colors: [Color.primary.opacity(0.12), LFDesign.hairline, Color.primary.opacity(0.08)],
+                        colors: [Color.white.opacity(0.25), LFDesign.hairline, Color.primary.opacity(0.08)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.5
+                    lineWidth: 0.6
                 )
             )
     }

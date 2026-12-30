@@ -1,36 +1,36 @@
 import SwiftData
 import SwiftUI
 
-// MARK: - Design Tokens (Editorial Minimalism + Retro Radio Hardware + Official iOS 26 Liquid Glass)
+// MARK: - Design Tokens (4pt Grid + Neutral Surface Hierarchy + Official iOS 26 Liquid Glass)
 enum LFDesign {
     static let canvas = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
-            : UIColor(red: 0.965, green: 0.965, blue: 0.968, alpha: 1)
+            : UIColor(red: 0.973, green: 0.969, blue: 0.969, alpha: 1) // #F8F7F7
     })
 
     static let surface = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
-            : UIColor.white
+            : UIColor(red: 0.988, green: 0.988, blue: 0.988, alpha: 1) // #FCFCFC
     })
 
     static let hairline = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor.white.withAlphaComponent(0.08)
-            : UIColor.black.withAlphaComponent(0.065)
+            : UIColor(red: 0.925, green: 0.925, blue: 0.925, alpha: 1) // #ECECEC
     })
 
     static let subtleFill = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor.white.withAlphaComponent(0.06)
-            : UIColor.black.withAlphaComponent(0.04)
+            : UIColor(red: 0.945, green: 0.945, blue: 0.945, alpha: 1) // #F1F1F1
     })
 
     static let accent = adaptive(light: 0xAA481C, dark: 0xFF9867)
     static let connected = adaptive(light: 0x12713F, dark: 0x53DC88)
     static let destructive = adaptive(light: 0xC3222F, dark: 0xFF7B80)
-    static let inverseLabel = adaptive(light: 0xFFFFFF, dark: 0x101012)
+    static let inverseLabel = adaptive(light: 0xFFFFFF, dark: 0x121212)
 
     private static func adaptive(light: Int, dark: Int) -> Color {
         Color(UIColor { traits in
@@ -48,16 +48,20 @@ enum LFDesign {
     static let shadowPrimary = Color(red: 0.133, green: 0.149, blue: 0.188)
     static let shadowSecondary = Color(red: 0.125, green: 0.137, blue: 0.192)
 
+    /// Unified spring motion recipe (stiffness 300, damping 26)
+    static let chipSpring = Animation.interpolatingSpring(stiffness: 300, damping: 26)
+
     /// Lumen unified easing curve: cubic-bezier(0.22, 0.8, 0.2, 1)
     static let lumenEase = Animation.timingCurve(0.22, 0.8, 0.2, 1.0, duration: 0.34)
 
     /// Emil Kowalski responsive control curve: cubic-bezier(0.23, 1, 0.32, 1)
     static let emilEaseOut = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.16)
 
-    static let outerPadding: CGFloat = 18
-    static let cardPadding: CGFloat = 18
+    // Strict 4pt spacing grid
+    static let outerPadding: CGFloat = 16
+    static let cardPadding: CGFloat = 16
     static let cardRadius: CGFloat = 20
-    static let sectionSpacing: CGFloat = 14
+    static let sectionSpacing: CGFloat = 16
 }
 
 /// Tactile physical brushed-aluminum radio key button style (Braun / Dieter Rams hardware feel).
@@ -67,7 +71,7 @@ private struct RadioHardwareKeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
-                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(
                         LinearGradient(
                             stops: [
@@ -81,7 +85,7 @@ private struct RadioHardwareKeyStyle: ButtonStyle {
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
                             colors: [.white.opacity(configuration.isPressed ? 0.25 : 0.72), .black.opacity(0.32)],
@@ -97,9 +101,12 @@ private struct RadioHardwareKeyStyle: ButtonStyle {
                 x: 0,
                 y: configuration.isPressed ? 0.5 : 2.0
             )
-            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.97 : 1.0)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.94 : 1.0)
             .offset(y: !reduceMotion && configuration.isPressed ? 1.2 : 0)
-            .animation(reduceMotion ? .easeOut(duration: 0.08) : .spring(response: 0.18, dampingFraction: 0.76), value: configuration.isPressed)
+            .animation(
+                reduceMotion ? .easeOut(duration: 0.08) : LFDesign.chipSpring,
+                value: configuration.isPressed
+            )
     }
 }
 
@@ -119,27 +126,28 @@ private struct LFCardModifier: ViewModifier {
                     .strokeBorder(
                         LinearGradient(
                             stops: [
-                                .init(color: isDark ? .white.opacity(0.06) : .white.opacity(0.85), location: 0.0),
-                                .init(color: LFDesign.hairline.opacity(0.6), location: 0.35),
-                                .init(color: LFDesign.hairline.opacity(0.5), location: 1.0)
+                                .init(color: isDark ? .white.opacity(0.08) : .white.opacity(0.85), location: 0.0),
+                                .init(color: LFDesign.hairline.opacity(0.8), location: 0.35),
+                                .init(color: LFDesign.hairline.opacity(0.6), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
-                        lineWidth: 0.5
+                        lineWidth: 0.6
                     )
             )
+            // Multi-layer micro-elevation: contact shadow + soft lift
             .shadow(
-                color: LFDesign.shadowPrimary.opacity(isDark ? 0.28 : 0.048),
-                radius: 11,
+                color: .black.opacity(isDark ? 0.24 : 0.05),
+                radius: 1.1,
                 x: 0,
-                y: 9
+                y: 1
             )
             .shadow(
-                color: LFDesign.shadowSecondary.opacity(isDark ? 0.20 : 0.042),
-                radius: 2.5,
+                color: LFDesign.shadowPrimary.opacity(isDark ? 0.32 : 0.06),
+                radius: 10,
                 x: 0,
-                y: 2
+                y: 4
             )
     }
 }
@@ -189,9 +197,7 @@ struct MainDashboardView: View {
     @State private var artistService = ArtistInfoService.shared
 
     var body: some View {
-        // Official iOS 26 Native Liquid Glass TabView:
-        // Automatically renders Apple's authentic floating glass capsule bar, optical refracting
-        // sliding droplet lens, drag-to-scrub gesture, haptics, and light/dark adaptation.
+        // Official iOS 26 Native Liquid Glass TabView
         TabView(selection: $activeBottomTab) {
             homeTabContent
                 .tabItem {
@@ -277,15 +283,17 @@ struct MainDashboardView: View {
     private var headerRow: some View {
         let isPlaying = coordinator.snapshot?.isPlaying == true
         return HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("AurisMUSIC")
-                    .font(.system(size: 26, weight: .semibold, design: .default))
+                    .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(.primary)
                 HStack(spacing: 6) {
                     ServiceBrandIcon(source: coordinator.selectedSource, size: 18)
                     Text(isPlaying ? "\(coordinator.selectedSource.rawValue) 同步中" : "\(coordinator.selectedSource.rawValue) 待命中")
-                        .font(.system(size: 12.5, weight: .regular))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(isPlaying ? LFDesign.accent : .secondary)
+                        .contentTransition(.opacity)
+                        .animation(LFDesign.chipSpring, value: isPlaying)
                 }
             }
             Spacer()
@@ -297,277 +305,112 @@ struct MainDashboardView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     HStack(spacing: 4) {
                         Image(systemName: networkTelemetry.connectionKind.iconName)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(networkTelemetry.connectionKind == .offline ? LFDesign.destructive : .primary.opacity(0.78))
                         Text(networkTelemetry.connectionKind.rawValue)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.primary.opacity(0.86))
                         if let ms = networkTelemetry.latencyMs {
                             Text("·")
                                 .foregroundStyle(.secondary)
                             Text("\(ms) ms")
-                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(networkTelemetry.latencyColor)
+                                .contentTransition(.numericText())
                         } else if networkTelemetry.connectionKind != .offline {
                             Text("…")
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
                     }
                     Text("歌詞流量 \(networkTelemetry.formattedTraffic)")
-                        .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.vertical, 8)
+                .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LFChipPressButtonStyle())
             .accessibilityLabel("網路連線狀態與延遲，點擊重新測速")
         }
         .padding(.bottom, 4)
     }
 
-    // MARK: - Retro Radio Hardware Card (Album + Live Lyrics Display + Physical Speaker Grille & 4 Silver Keys)
+    // MARK: - Retro Radio Hardware Card (Broken into clean subviews for fast Swift type-checking)
     private var retroRadioPlayerCard: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
-            let isPlaying = coordinator.snapshot?.isPlaying == true
-            let realElapsed: TimeInterval = {
-                guard let snap = coordinator.snapshot else { return 0 }
-                return min(max(0, snap.duration), max(0, snap.currentPosition(at: timeline.date, offsetMs: 0)))
-            }()
-            let progress: Double = {
-                guard let snap = coordinator.snapshot, snap.duration > 0 else { return 0 }
-                return min(1, max(0, realElapsed / snap.duration))
-            }()
+        let artworkTint = coordinator.artworkPalette.accent
+        let isPlaying = coordinator.snapshot?.isPlaying == true
+        let chassisBase = Color(red: 0.145, green: 0.086, blue: 0.102)
 
-            let chassisBase = Color(red: 0.145, green: 0.086, blue: 0.102)
-            let screenBase = Color(red: 0.188, green: 0.118, blue: 0.137)
-            let artworkTint = coordinator.artworkPalette.accent
+        return VStack(spacing: 16) {
+            radioDisplayWindow(isPlaying: isPlaying, artworkTint: artworkTint)
 
-            VStack(spacing: 14) {
-                // Recessed Top Display Window (Tap anywhere to open Full-Screen Lyrics)
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 14) {
-                        Group {
-                            if let art = coordinator.artworkImage {
-                                Image(uiImage: art)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                            } else {
-                                ZStack {
-                                    Color.white.opacity(0.08)
-                                    Image(systemName: "music.note")
-                                        .font(.system(size: 26, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.45))
-                                }
-                            }
-                        }
-                        .frame(width: 88, height: 88)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+            Rectangle()
+                .fill(Color.white.opacity(0.06))
+                .frame(height: 0.8)
+                .padding(.horizontal, 4)
+
+            radioHardwareDeck(isPlaying: isPlaying)
+        }
+        .padding(16)
+        .background(radioChassisBackground(base: chassisBase, tint: artworkTint))
+        .overlay(radioChassisBorder)
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.20),
+            radius: 16,
+            x: 0,
+            y: 10
+        )
+    }
+
+    private func radioChassisBackground(base: Color, tint: Color) -> some View {
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(base)
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.18), Color.black.opacity(0.28)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
-                        .shadow(color: .black.opacity(0.32), radius: 6, y: 3)
+                    )
+            )
+    }
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "opticaldisc.fill")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(isPlaying ? Color.white.opacity(0.92) : Color.white.opacity(0.55))
-                                Text(isPlaying ? "正在播放" : (coordinator.snapshot != nil ? "已暫停" : "等待播放"))
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.86))
-                                Spacer(minLength: 4)
-                                if let snap = coordinator.snapshot, snap.duration > 0 {
-                                    Text("\(Self.formatTime(realElapsed)) / \(Self.formatTime(snap.duration))")
-                                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(Color.white.opacity(0.52))
-                                }
-                            }
+    private var radioChassisBorder: some View {
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.14), Color.white.opacity(0.03), Color.black.opacity(0.35)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 1.0
+            )
+    }
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                AppleMusicMarqueeText(
-                                    text: coordinator.snapshot?.title ?? "等待播放音樂",
-                                    font: .system(size: 17, weight: .semibold),
-                                    color: Color.white
-                                )
-                                .frame(height: 22)
+    private func radioDisplayWindow(isPlaying: Bool, artworkTint: Color) -> some View {
+        let screenBase = Color(red: 0.188, green: 0.118, blue: 0.137)
+        return TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+            let elapsed = computeElapsed(at: timeline.date)
+            let progress = computeProgress(elapsed: elapsed)
 
-                                AppleMusicMarqueeText(
-                                    text: coordinator.snapshot?.artist ?? coordinator.statusMessage,
-                                    font: .system(size: 14, weight: .regular),
-                                    color: Color.white.opacity(0.62)
-                                )
-                                .frame(height: 19)
-                            }
-                            .padding(.top, 2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    // Middle Section: Live Synced Lyrics (replaces "最近播放" area)
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 6) {
-                            Text("即時歌詞")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.54))
-                            Spacer()
-                            if coordinator.selectedSource == .spotify && !coordinator.spotify.isConnected {
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    activeBottomTab = .settings
-                                } label: {
-                                    Text("連結 Spotify")
-                                        .font(.system(size: 11, weight: .semibold))
-                                }
-                                .lfOfficialGlassProminentButton(tint: LFDesign.accent, controlSize: .mini)
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
-                                .font(.system(size: 19, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.95))
-                                .lineSpacing(3)
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.84)
-
-                            if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
-                                Text(translated)
-                                    .font(.system(size: 13.5, weight: .regular))
-                                    .foregroundStyle(Color.white.opacity(0.62))
-                                    .lineLimit(2)
-                                    .minimumScaleFactor(0.88)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 74, maxHeight: 74, alignment: .topLeading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.black.opacity(0.24))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5)
-                        )
-
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.12))
-                                    .frame(height: 3)
-                                Capsule()
-                                    .fill(Color.white.opacity(isPlaying ? 0.78 : 0.35))
-                                    .frame(width: max(0, geo.size.width * progress), height: 3)
-                            }
-                        }
-                        .frame(height: 3)
-                        .padding(.top, 2)
-                    }
-                }
-                .padding(14)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(screenBase)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [artworkTint.opacity(0.14), Color.clear],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .onTapGesture {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    showFullScreen = true
-                }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("開啟全螢幕提詞機")
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.06))
-                    .frame(height: 0.8)
-                    .padding(.horizontal, 2)
-
-                // Lower Hardware Deck: Braun Speaker Grille (Left) + 4 Tactile Silver Keys (Right)
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(spacing: 4) {
-                        ForEach(0..<7, id: \.self) { _ in
-                            Capsule()
-                                .fill(Color.black.opacity(0.55))
-                                .frame(height: 3.2)
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Color.white.opacity(0.06), lineWidth: 0.4)
-                                )
-                        }
-                    }
-                    .frame(width: 64)
-                    .padding(.bottom, 1)
-                    .accessibilityHidden(true)
-
-                    HStack(spacing: 6) {
-                        radioKeyButton(
-                            label: "SHUFFLE",
-                            ledActive: coordinator.isShuffleEnabled,
-                            showLed: true,
-                            accessibilityLabel: coordinator.isShuffleEnabled ? "關閉隨機播放" : "開啟隨機播放"
-                        ) {
-                            coordinator.toggleShuffle()
-                        }
-
-                        radioKeyButton(
-                            label: "PLAY",
-                            ledActive: isPlaying,
-                            showLed: true,
-                            accessibilityLabel: isPlaying ? "暫停播放" : "開始播放"
-                        ) {
-                            coordinator.togglePlayPause()
-                        }
-
-                        radioKeyButton(
-                            label: "PREVIOUS",
-                            ledActive: false,
-                            showLed: false,
-                            accessibilityLabel: "上一首"
-                        ) {
-                            coordinator.previousTrack()
-                        }
-
-                        radioKeyButton(
-                            label: "NEXT",
-                            ledActive: false,
-                            showLed: false,
-                            accessibilityLabel: "下一首"
-                        ) {
-                            coordinator.nextTrack()
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, 2)
-                .padding(.bottom, 2)
+            VStack(alignment: .leading, spacing: 12) {
+                radioTopRow(isPlaying: isPlaying, elapsed: elapsed)
+                radioLyricsPanel
+                radioProgressBar(progress: progress, isPlaying: isPlaying)
             }
-            .padding(14)
+            .padding(12)
             .background(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(chassisBase)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(screenBase)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(
                                 LinearGradient(
-                                    colors: [artworkTint.opacity(0.18), Color.black.opacity(0.28)],
+                                    colors: [artworkTint.opacity(0.14), Color.clear],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
@@ -575,22 +418,215 @@ struct MainDashboardView: View {
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.14), Color.white.opacity(0.03), Color.black.opacity(0.35)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1.0
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .onTapGesture {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showFullScreen = true
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("開啟全螢幕提詞機")
+        }
+    }
+
+    private func computeElapsed(at date: Date) -> TimeInterval {
+        guard let snap = coordinator.snapshot else { return 0 }
+        return min(max(0, snap.duration), max(0, snap.currentPosition(at: date, offsetMs: 0)))
+    }
+
+    private func computeProgress(elapsed: TimeInterval) -> Double {
+        guard let snap = coordinator.snapshot, snap.duration > 0 else { return 0 }
+        return min(1, max(0, elapsed / snap.duration))
+    }
+
+    private func radioTopRow(isPlaying: Bool, elapsed: TimeInterval) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            radioArtworkThumb
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "opticaldisc.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isPlaying ? Color.white.opacity(0.92) : Color.white.opacity(0.55))
+                    Text(isPlaying ? "正在播放" : (coordinator.snapshot != nil ? "已暫停" : "等待播放"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.86))
+                        .contentTransition(.opacity)
+                    Spacer(minLength: 4)
+                    if let snap = coordinator.snapshot, snap.duration > 0 {
+                        Text("\(Self.formatTime(elapsed)) / \(Self.formatTime(snap.duration))")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(Color.white.opacity(0.62))
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    AppleMusicMarqueeText(
+                        text: coordinator.snapshot?.title ?? "等待播放音樂",
+                        font: .system(size: 18, weight: .semibold),
+                        color: Color.white
                     )
+                    .frame(height: 22)
+
+                    AppleMusicMarqueeText(
+                        text: coordinator.snapshot?.artist ?? coordinator.statusMessage,
+                        font: .system(size: 14, weight: .regular),
+                        color: Color.white.opacity(0.64)
+                    )
+                    .frame(height: 20)
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var radioArtworkThumb: some View {
+        Group {
+            if let art = coordinator.artworkImage {
+                Image(uiImage: art)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                ZStack {
+                    Color.white.opacity(0.08)
+                    Image(systemName: "music.note")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+            }
+        }
+        .frame(width: 88, height: 88)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+        )
+        .shadow(color: .black.opacity(0.32), radius: 6, y: 3)
+    }
+
+    private var radioLyricsPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("即時歌詞")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.56))
+                Spacer()
+                if coordinator.selectedSource == .spotify && !coordinator.spotify.isConnected {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        activeBottomTab = .settings
+                    } label: {
+                        Text("連結 Spotify")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .lfOfficialGlassProminentButton(tint: LFDesign.accent, controlSize: .mini)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.95))
+                    .lineSpacing(3)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.84)
+                    .contentTransition(.opacity)
+
+                if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
+                    Text(translated)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(Color.white.opacity(0.64))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.88)
+                        .contentTransition(.opacity)
+                }
+            }
+            .animation(LFDesign.chipSpring, value: coordinator.currentLineText)
+            .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 72, alignment: .topLeading)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black.opacity(0.24))
             )
-            .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.20),
-                radius: 16,
-                x: 0,
-                y: 10
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5)
             )
+        }
+    }
+
+    private func radioProgressBar(progress: Double, isPlaying: Bool) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(height: 3)
+                Capsule()
+                    .fill(Color.white.opacity(isPlaying ? 0.78 : 0.35))
+                    .frame(width: max(0, geo.size.width * progress), height: 3)
+            }
+        }
+        .frame(height: 3)
+    }
+
+    private func radioHardwareDeck(isPlaying: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            VStack(spacing: 4) {
+                ForEach(0..<7, id: \.self) { _ in
+                    Capsule()
+                        .fill(Color.black.opacity(0.55))
+                        .frame(height: 3.2)
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(0.06), lineWidth: 0.4)
+                        )
+                }
+            }
+            .frame(width: 64)
+            .padding(.bottom, 1)
+            .accessibilityHidden(true)
+
+            HStack(spacing: 8) {
+                radioKeyButton(
+                    label: "SHUFFLE",
+                    ledActive: coordinator.isShuffleEnabled,
+                    showLed: true,
+                    accessibilityLabel: coordinator.isShuffleEnabled ? "關閉隨機播放" : "開啟隨機播放"
+                ) {
+                    coordinator.toggleShuffle()
+                }
+
+                radioKeyButton(
+                    label: "PLAY",
+                    ledActive: isPlaying,
+                    showLed: true,
+                    accessibilityLabel: isPlaying ? "暫停播放" : "開始播放"
+                ) {
+                    coordinator.togglePlayPause()
+                }
+
+                radioKeyButton(
+                    label: "PREVIOUS",
+                    ledActive: false,
+                    showLed: false,
+                    accessibilityLabel: "上一首"
+                ) {
+                    coordinator.previousTrack()
+                }
+
+                radioKeyButton(
+                    label: "NEXT",
+                    ledActive: false,
+                    showLed: false,
+                    accessibilityLabel: "下一首"
+                ) {
+                    coordinator.nextTrack()
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -602,7 +638,7 @@ struct MainDashboardView: View {
         action: @escaping () -> Void
     ) -> some View {
         VStack(spacing: 6) {
-            HStack(spacing: 3.5) {
+            HStack(spacing: 4) {
                 if showLed {
                     Circle()
                         .fill(ledActive ? Color(red: 0.24, green: 0.88, blue: 0.46) : Color.white.opacity(0.22))
@@ -616,7 +652,7 @@ struct MainDashboardView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .frame(height: 11)
+            .frame(height: 12)
 
             Button {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -655,7 +691,7 @@ struct MainDashboardView: View {
                         .foregroundStyle(.primary)
                 }
                 Text("開始播放音樂後，這裡會自動偵測並顯示目前歌手的藝人簡介、提供者、熱門作品與佇列中下一首。")
-                    .font(.system(size: 13.5))
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .lineSpacing(3)
             }
@@ -667,7 +703,6 @@ struct MainDashboardView: View {
     private func artistProfileCard(info: ArtistProfileInfo?, fallbackArtist: String) -> some View {
         let displayName = info?.artistName ?? fallbackArtist
         return VStack(alignment: .leading, spacing: 0) {
-            // Top Hero Portrait Image with "藝人簡介" overlay
             ZStack(alignment: .topLeading) {
                 Group {
                     if let portraitURL = info?.portraitURL {
@@ -684,7 +719,7 @@ struct MainDashboardView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 210)
+                .frame(height: 208)
                 .clipped()
                 .overlay(
                     LinearGradient(
@@ -700,7 +735,7 @@ struct MainDashboardView: View {
 
                 HStack {
                     Text("藝人簡介")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
                     Spacer()
@@ -710,16 +745,15 @@ struct MainDashboardView: View {
                             .scaleEffect(0.8)
                     }
                 }
-                .padding(14)
+                .padding(16)
             }
 
-            // Bottom Body: Name + Verified Badge + Action Button + Fans + Bio
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Text(displayName)
-                                .font(.system(size: 19, weight: .bold))
+                                .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Image(systemName: "checkmark.seal.fill")
@@ -727,22 +761,26 @@ struct MainDashboardView: View {
                                 .foregroundStyle(Color(red: 0.28, green: 0.78, blue: 0.56))
                         }
 
-                        let metaLine: String = {
-                            var parts: [String] = []
-                            if let fans = info?.formattedFans { parts.append(fans) }
-                            if let genre = info?.genre { parts.append(genre) }
-                            if parts.isEmpty, let albums = info?.albumCount, albums > 0 {
-                                parts.append("\(albums) 張發行作品")
+                        HStack(spacing: 6) {
+                            if let fans = info?.formattedFans {
+                                Text(fans)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.secondary)
                             }
-                            return parts.isEmpty ? "正在即時偵測藝人資料…" : parts.joined(separator: " · ")
-                        }()
-                        Text(metaLine)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            if let genre = info?.genre {
+                                Text(genre)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(LFDesign.accent)
+                                    .lfInfoBadge(tint: LFDesign.accent)
+                            } else if info?.formattedFans == nil {
+                                Text("正在即時偵測藝人資料…")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
 
-                    Spacer(minLength: 6)
+                    Spacer(minLength: 4)
 
                     if let targetURL = info?.appleMusicURL ?? info?.wikiURL {
                         Button {
@@ -750,8 +788,8 @@ struct MainDashboardView: View {
                             openURL(targetURL)
                         } label: {
                             Text(info?.appleMusicURL != nil ? "藝人頁" : "維基")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .padding(.horizontal, 6)
+                                .font(.system(size: 12, weight: .semibold))
+                                .padding(.horizontal, 4)
                                 .padding(.vertical, 2)
                         }
                         .lfOfficialGlassButton(controlSize: .small)
@@ -760,12 +798,12 @@ struct MainDashboardView: View {
 
                 if let bio = info?.bio, !bio.isEmpty {
                     Text(bio)
-                        .font(.system(size: 13.5, weight: .regular))
+                        .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .lineSpacing(3.5)
                         .lineLimit(isBioExpanded ? nil : 3)
                         .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.22)) {
+                            withAnimation(LFDesign.chipSpring) {
                                 isBioExpanded.toggle()
                             }
                         }
@@ -782,12 +820,8 @@ struct MainDashboardView: View {
             RoundedRectangle(cornerRadius: LFDesign.cardRadius, style: .continuous)
                 .strokeBorder(LFDesign.hairline, lineWidth: 0.6)
         )
-        .shadow(
-            color: LFDesign.shadowPrimary.opacity(colorScheme == .dark ? 0.28 : 0.048),
-            radius: 11,
-            x: 0,
-            y: 9
-        )
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.05), radius: 1.1, x: 0, y: 1)
+        .shadow(color: LFDesign.shadowPrimary.opacity(colorScheme == .dark ? 0.32 : 0.06), radius: 10, x: 0, y: 4)
     }
 
     @ViewBuilder
@@ -817,26 +851,27 @@ struct MainDashboardView: View {
             .compactMap { $0 }
             .joined(separator: " · ")
 
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("提供者")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer()
                 if let year = info?.releaseYear {
                     Text(year)
-                        .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .lfInfoBadge(tint: .secondary)
                 }
             }
 
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(primaryArtist)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.primary)
                     Text("主要藝人")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -848,7 +883,7 @@ struct MainDashboardView: View {
                         Text("查看作品")
                             .font(.system(size: 12, weight: .semibold))
                             .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
+                            .padding(.vertical, 2)
                     }
                     .lfOfficialGlassButton(controlSize: .small)
                 }
@@ -860,7 +895,7 @@ struct MainDashboardView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.primary)
                     Text("合作藝人")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -872,18 +907,16 @@ struct MainDashboardView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                     Text(yearAndGenre.isEmpty ? "收錄專輯" : "收錄專輯 · \(yearAndGenre)")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
             }
 
             if let copyright = info?.copyright, !copyright.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(copyright)
-                        .font(.system(size: 12.5, weight: .regular))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
+                Text(copyright)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -894,7 +927,7 @@ struct MainDashboardView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("\(artistName) 的熱門作品")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer()
@@ -928,16 +961,16 @@ struct MainDashboardView: View {
                                 }
                             }
                         }
-                        .frame(width: 46, height: 46)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(item.title)
-                                .font(.system(size: 14.5, weight: .semibold))
+                                .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Text(item.subtitle)
-                                .font(.system(size: 12.5))
+                                .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -951,7 +984,7 @@ struct MainDashboardView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LFChipPressButtonStyle())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -963,7 +996,7 @@ struct MainDashboardView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("佇列中下一首")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer()
                 Button {
@@ -971,10 +1004,10 @@ struct MainDashboardView: View {
                     showFullScreen = true
                 } label: {
                     Text("開啟播放器")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LFChipPressButtonStyle())
             }
 
             if let nextTrack {
@@ -1002,16 +1035,16 @@ struct MainDashboardView: View {
                                 }
                             }
                         }
-                        .frame(width: 46, height: 46)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(nextTrack.title)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Text(nextTrack.artist)
-                                .font(.system(size: 13))
+                                .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -1023,7 +1056,7 @@ struct MainDashboardView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LFChipPressButtonStyle())
             } else {
                 Text(coordinator.isShuffleEnabled ? "隨機播放中，下一首將由音樂 App 即時決定。" : "目前沒有偵測到待播清單下一首。")
                     .font(.system(size: 13))
