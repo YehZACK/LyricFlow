@@ -203,32 +203,6 @@ public final class LyricsFetcher: Sendable {
         }
     }
 
-    /// Imports user-selected local .lrc or .ttml files (100% copyright-safe local workflow).
-    public func importLocalFile(url: URL, trackTitle: String, artist: String, duration: TimeInterval) throws -> LyricsDocument {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-
-        let data = try Data(contentsOf: url)
-        let ext = url.pathExtension.lowercased()
-        let lines: [LyricLine]
-        if ext == "ttml" || ext == "xml" {
-            lines = LyricsParser.parseTTML(data)
-        } else {
-            let text = String(data: data, encoding: .utf8) ?? ""
-            lines = LyricsParser.parseLRC(text, defaultDuration: duration)
-        }
-
-        return LyricsDocument(
-            id: "local_\(url.lastPathComponent)",
-            trackTitle: trackTitle,
-            artist: artist,
-            duration: duration,
-            sourceName: "本地匯入 (\(ext.uppercased()))",
-            lines: lines,
-            isSynced: !lines.isEmpty
-        )
-    }
-
     private static func formatDuration(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded()))
         return String(format: "%d:%02d", total / 60, total % 60)

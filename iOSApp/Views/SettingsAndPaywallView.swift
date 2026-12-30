@@ -8,7 +8,7 @@ struct SettingsAndPaywallView: View {
     @Binding var appearance: AppAppearance
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5"
     }()
 
     var body: some View {
@@ -17,6 +17,17 @@ struct SettingsAndPaywallView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     settingsSection(title: "外觀") {
                         AppearancePicker(selection: $appearance)
+                        Divider()
+                        HStack {
+                            Label("專輯封面", systemImage: "photo.on.rectangle")
+                                .font(.system(size: 16))
+                            Spacer()
+                            CoverStylePicker()
+                                .pickerStyle(.segmented)
+                                .frame(maxWidth: 176)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                     }
 
                     // 一般
@@ -344,7 +355,7 @@ private struct GeneralSettingsDetailView: View {
                     .buttonStyle(.plain)
                     .background(cardBackground)
 
-                    footerText("清除自動快取的歌詞文件，該操作不會清空你手動設定的偏好")
+                    footerText("保留本機匯入的歌詞、單曲時間微調與偏好設定")
                 }
             }
             .padding(.horizontal, 18)

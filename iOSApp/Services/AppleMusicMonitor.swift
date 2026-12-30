@@ -58,7 +58,16 @@ public final class AppleMusicMonitor {
     private let player = MPMusicPlayerController.systemMusicPlayer
     private var observers: [NSObjectProtocol] = []
     private var upNextTask: Task<Void, Never>?
-    private var lastUpNextTrackID: UInt64 = 0
+    private var queueIdentity: [String]?
+    private var lastShuffle: Bool?
+
+    private func clearQueue() {
+        upNextTask?.cancel()
+        upNextTask = nil
+        queueIdentity = nil
+        onUpNextChanged?(nil)
+        onUpNextQueueChanged?([])
+    }
 
     public init() {}
 
@@ -133,11 +142,19 @@ public final class AppleMusicMonitor {
     public func stop() {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
+        lastShuffle = nil
+        clearQueue()
         player.endGeneratingPlaybackNotifications()
     }
 
     public func syncPlaybackModes() {
-        onPlaybackModesChanged?(currentShuffleEnabled, currentRepeatMode)
+        let shuffle = currentShuffleEnabled
+        if shuffle != lastShuffle {
+            lastShuffle = shuffle
+            if shuffle { clearQueue() }
+            else if let item = player.nowPlayingItem { syncUpNextQueue(for: item) }
+        }
+        onPlaybackModesChanged?(shuffle, currentRepeatMode)
     }
 
     public func emitSnapshot() {
@@ -146,8 +163,7 @@ public final class AppleMusicMonitor {
             onSnapshot?(nil)
             onArtwork?(nil)
             onTrackCredits?(nil)
-            onUpNextChanged?(nil)
-            onUpNextQueueChanged?([])
+            clearQueue()
             syncPlaybackModes()
             return
         }
@@ -165,7 +181,7 @@ public final class AppleMusicMonitor {
             isPlaying: isPlaying,
             source: .appleMusic
         )
-        let img = item.artwork?.image(at: CGSize(width: 480, height: 480))
+        let img = item.artwork?.image(at: CGSize(width: 1024, height: 1024))
         onArtwork?(img)
 
         let releaseYear: String? = item.releaseDate.map {
@@ -190,12 +206,17 @@ public final class AppleMusicMonitor {
     /// 2) Free iTunes Search/Lookup fallback for streaming Apple Music tracks when Shuffle is off
     public func syncUpNextQueue(for currentItem: MPMediaItem) {
         guard !currentShuffleEnabled else {
-            lastUpNextTrackID = 0
-            upNextTask?.cancel()
-            onUpNextChanged?(nil)
-            onUpNextQueueChanged?([])
+            clearQueue()
             return
         }
+
+        // A streamed item can have persistentID 0. Include its metadata and
+        // invalidate the previous queue before a delayed lookup can complete.
+        let identity = [String(currentItem.persistentID), currentItem.title ?? "",
+                        currentItem.artist ?? "", currentItem.albumTitle ?? ""]
+        guard identity != queueIdentity else { return }
+        clearQueue()
+        queueIdentity = identity
 
         // Tier 1: Local library album order
         if currentItem.albumPersistentID != 0 {
@@ -216,8 +237,6 @@ public final class AppleMusicMonitor {
                    idx + 1 < sorted.count {
                     let nextItem = sorted[idx + 1]
                     if let nextTitle = nextItem.title, !nextTitle.isEmpty {
-                        lastUpNextTrackID = currentItem.persistentID
-                        upNextTask?.cancel()
                         let thumbData = nextItem.artwork?
                             .image(at: CGSize(width: 96, height: 96))?
                             .jpegData(compressionQuality: 0.72)
@@ -240,9 +259,7 @@ public final class AppleMusicMonitor {
             }
         }
 
-        // Tier 2: Avoid re-fetching the same streaming track repeatedly
-        guard currentItem.persistentID != lastUpNextTrackID else { return }
-        lastUpNextTrackID = currentItem.persistentID
+        // Tier 2: Streaming catalog lookup.
         let title = currentItem.title ?? ""
         let artist = currentItem.artist ?? ""
         let album = currentItem.albumTitle ?? ""
@@ -253,8 +270,6 @@ public final class AppleMusicMonitor {
             return
         }
 
-        upNextTask?.cancel()
-        let currentPID = currentItem.persistentID
         upNextTask = Task { [weak self] in
             let queueList = await Self.fetchUpcomingAlbumTracksFromITunes(
                 title: title,
@@ -264,7 +279,7 @@ public final class AppleMusicMonitor {
             )
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                guard let self, self.lastUpNextTrackID == currentPID else { return }
+                guard let self, self.queueIdentity == identity else { return }
                 self.onUpNextChanged?(queueList.first)
                 self.onUpNextQueueChanged?(queueList)
             }

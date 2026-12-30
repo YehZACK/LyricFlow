@@ -279,6 +279,8 @@ public final class AppCoordinator {
     }
 
     public func selectCandidateLyric(_ doc: LyricsDocument) {
+        guard !usingImportedLyrics else { return }
+        lyricLoadTask?.cancel()
         translationTask?.cancel()
         lyrics = doc
         activeLineIndex = nil
@@ -291,15 +293,59 @@ public final class AppCoordinator {
     }
 
     public func manualSearch(title: String, artist: String) async {
-        let dur = snapshot?.duration ?? 210
-        candidateLyrics = await fetcher.searchCandidates(title: title, artist: artist, duration: dur)
+        guard let snap = snapshot else { return }
+        let result = await fetcher.searchCandidates(title: title, artist: artist, duration: snap.duration)
+        guard !Task.isCancelled, !usingImportedLyrics, snapshot?.importKey == snap.importKey else { return }
+        candidateLyrics = result
     }
 
-    public func importLocalLyricFile(url: URL) {
-        guard let snap = snapshot else { return }
-        if let doc = try? fetcher.importLocalFile(url: url, trackTitle: snap.title, artist: snap.artist, duration: snap.duration) {
-            selectCandidateLyric(doc)
+    var usingImportedLyrics: Bool { lyrics?.id.hasPrefix("local_") == true }
+
+    func importLocalLyricFile(url: URL, for track: PlaybackSnapshot) async throws {
+        let document = try await ImportedLyrics.read(url, for: track)
+        try Task.checkCancellation()
+        guard snapshot?.importKey == track.importKey else { throw ImportedLyrics.Failure.trackChanged }
+        guard let context = modelContext else { throw ImportedLyrics.Failure.storage }
+        let key = track.importKey
+        let descriptor = FetchDescriptor<TrackPreference>(predicate: #Predicate { $0.trackKey == key })
+        let existing = try context.fetch(descriptor).first
+        let record = existing ?? TrackPreference(trackKey: key)
+        let previous = record.cachedLyricsJSON
+        record.cachedLyricsJSON = try JSONEncoder().encode(document)
+        if existing == nil { context.insert(record) }
+        do {
+            try context.save()
+        } catch {
+            if existing == nil { context.delete(record) }
+            else { record.cachedLyricsJSON = previous }
+            throw ImportedLyrics.Failure.storage
         }
+        lyricLoadTask?.cancel()
+        translationTask?.cancel()
+        applyImportedLyrics(document)
+    }
+
+    private func applyImportedLyrics(_ document: LyricsDocument) {
+        // Keep the file's own translation. Don't submit local text to translation services.
+        lyrics = document
+        candidateLyrics = []
+        activeLineIndex = nil
+        isMarkedInstrumental = false
+        timingChanged()
+    }
+
+    func removeImportedLyrics(for track: PlaybackSnapshot) throws {
+        guard snapshot?.importKey == track.importKey else { throw ImportedLyrics.Failure.trackChanged }
+        guard let context = modelContext, let record = fetchTrackPreference(trackKey: track.importKey)
+        else { throw ImportedLyrics.Failure.storage }
+        context.delete(record)
+        do { try context.save() }
+        catch {
+            context.insert(record)
+            throw ImportedLyrics.Failure.storage
+        }
+        lastLoadedTrackKey = nil
+        handleSnapshot(snapshot)
     }
 
     public func applyArtwork(_ image: UIImage?) {
@@ -340,7 +386,7 @@ public final class AppCoordinator {
         guard let all = try? context.fetch(descriptor) else { return 0 }
         var cleared = 0
         for pref in all {
-            if pref.cachedLyricsJSON != nil {
+            if !ImportedLyrics.isSavedCopy(pref.trackKey), pref.cachedLyricsJSON != nil {
                 pref.cachedLyricsJSON = nil
                 cleared += 1
             }
@@ -470,9 +516,12 @@ public final class AppCoordinator {
         if let snap = newSnapshot, snap.source != selectedSource {
             return
         }
+        let previousImportKey = snapshot?.importKey
         let hadSnapshot = snapshot != nil
         snapshot = newSnapshot
         guard let snap = newSnapshot else {
+            lyricLoadTask?.cancel()
+            translationTask?.cancel()
             lyrics = nil
             candidateLyrics = []
             activeLineIndex = nil
@@ -491,7 +540,7 @@ public final class AppCoordinator {
         statusMessage = "\(snap.title) — \(snap.artist)"
 
         let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
-        let isNewTrack = (key != lastLoadedTrackKey)
+        let isNewTrack = key != lastLoadedTrackKey || previousImportKey != snap.importKey
         if isNewTrack {
             lastLoadedTrackKey = key
             lyricLoadTask?.cancel()
@@ -510,7 +559,8 @@ public final class AppCoordinator {
             }
             if snap.source == .spotify {
                 Task {
-                    if let liked = await spotify.checkIsTrackLiked(trackID: snap.trackID) {
+                    if let liked = await spotify.checkIsTrackLiked(trackID: snap.trackID),
+                       self.snapshot?.importKey == snap.importKey {
                         self.isFavorite = liked
                         self.saveCurrentTrackPreference()
                     }
@@ -559,11 +609,17 @@ public final class AppCoordinator {
     }
 
     private func loadLyricsForTrack(_ snap: PlaybackSnapshot, trackKey: String) async {
-        // 1. Check local SwiftData TrackPreference first
-        if let pref = fetchTrackPreference(trackKey: trackKey) {
-            trackOffsetMs = pref.offsetMilliseconds
+        guard !Task.isCancelled, snapshot?.importKey == snap.importKey else { return }
+        let preference = fetchTrackPreference(trackKey: trackKey)
+        trackOffsetMs = preference?.offsetMilliseconds ?? 0
+        isFavorite = preference?.isFavorite ?? false
+        if let data = fetchTrackPreference(trackKey: snap.importKey)?.cachedLyricsJSON,
+           let document = try? JSONDecoder().decode(LyricsDocument.self, from: data) {
+            applyImportedLyrics(document)
+            return
+        }
+        if let pref = preference {
             isMarkedInstrumental = pref.isInstrumental
-            isFavorite = pref.isFavorite
 
             if pref.isInstrumental {
                 lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
@@ -582,10 +638,6 @@ public final class AppCoordinator {
                 triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
                 return
             }
-        } else {
-            trackOffsetMs = 0
-            isMarkedInstrumental = false
-            isFavorite = false
         }
 
         // 2. Fetch candidates using +/- 2s Duration Matching

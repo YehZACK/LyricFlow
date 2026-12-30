@@ -119,3 +119,19 @@ private struct AppearancePreview: View {
         .background(dark ? Color(white: 0.12) : Color.white)
     }
 }
+
+enum CoverStyle: String {
+    static let storageKey = "lf_coverStyle"
+    case immersive, classic
+}
+
+struct CoverStylePicker: View {
+    @AppStorage(CoverStyle.storageKey) private var style: CoverStyle = .immersive
+
+    var body: some View {
+        Picker("專輯封面", selection: $style) {
+            Text("沉浸").tag(CoverStyle.immersive)
+            Text("經典").tag(CoverStyle.classic)
+        }
+    }
+}

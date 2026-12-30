@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 
 /// Cleans noisy suffixes like "(feat. ...)", "- Remastered", "(Live)" to maximize lyric search hit rate.
 public enum TitleNormalizer {
@@ -124,7 +127,9 @@ public enum LyricsParser {
         let delegate = TTMLParserDelegate()
         let parser = XMLParser(data: data)
         parser.delegate = delegate
-        parser.parse()
+        parser.shouldProcessNamespaces = true
+        parser.shouldResolveExternalEntities = false
+        guard parser.parse(), parser.parserError == nil else { return [] }
         return delegate.lines.sorted { $0.startTime < $1.startTime }
     }
 
@@ -168,15 +173,16 @@ private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
         attributes attributeDict: [String: String] = [:]
     ) {
         if elementName == "p" {
+            guard let start = parseTTMLTime(attributeDict["begin"]) else { return }
             inParagraph = true
-            pBegin = parseTTMLTime(attributeDict["begin"])
-            pEnd = parseTTMLTime(attributeDict["end"])
+            pBegin = start
+            pEnd = parseTTMLTime(attributeDict["end"]) ?? 0
             pText = ""
             currentWords = []
         } else if elementName == "span", inParagraph {
             inSpan = true
-            spanBegin = parseTTMLTime(attributeDict["begin"])
-            spanEnd = parseTTMLTime(attributeDict["end"])
+            spanBegin = parseTTMLTime(attributeDict["begin"]) ?? -1
+            spanEnd = parseTTMLTime(attributeDict["end"]) ?? -1
             spanText = ""
         }
     }
@@ -199,7 +205,9 @@ private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
             inSpan = false
             let cleaned = spanText
             if !cleaned.isEmpty {
-                currentWords.append(LyricWord(startTime: spanBegin, endTime: spanEnd, text: cleaned))
+                if spanBegin >= 0, spanEnd > spanBegin {
+                    currentWords.append(LyricWord(startTime: spanBegin, endTime: spanEnd, text: cleaned))
+                }
                 pText += cleaned
             }
         } else if elementName == "p", inParagraph {
@@ -212,17 +220,18 @@ private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
         }
     }
 
-    private func parseTTMLTime(_ value: String?) -> TimeInterval {
-        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return 0 }
-        if value.hasSuffix("s") {
-            return Double(value.dropLast()) ?? 0
+    private func parseTTMLTime(_ value: String?) -> TimeInterval? {
+        guard var value = value?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        let milliseconds = value.hasSuffix("ms")
+        if milliseconds { value.removeLast(2) }
+        else if value.hasSuffix("s") { value.removeLast() }
+        let components = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(components.count) else { return nil }
+        var seconds = 0.0
+        for part in components {
+            guard let number = Double(part), number.isFinite, number >= 0 else { return nil }
+            seconds = seconds * 60 + number
         }
-        let parts = value.split(separator: ":").compactMap { Double($0) }
-        switch parts.count {
-        case 3: return parts[0] * 3600 + parts[1] * 60 + parts[2]
-        case 2: return parts[0] * 60 + parts[1]
-        case 1: return parts[0]
-        default: return 0
-        }
+        return milliseconds ? seconds / 1000 : seconds
     }
 }

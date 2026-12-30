@@ -1,6 +1,25 @@
 # LyricsFlowZ
 
-同步顯示 Apple Music、Spotify 與環境識歌歌詞的 iOS App，附桌面小工具與選配動態島文字條。目前版本為 **v1.4**。
+同步顯示 Apple Music、Spotify 與環境識歌歌詞的 iOS App，附桌面小工具與選配動態島文字條。目前版本為 **v1.5（Build 5）**。
+
+## 1.5 播放器與本機歌詞
+
+- 點首頁「提詞機」，再點左上角封面或左下角引號切換至播放器。按引號回到歌詞。開啟 iPhone 的「減少動態效果」會停用封面推近和背景律動。
+- 「設定 → 外觀 → 專輯封面」提供沉浸與經典兩種樣式，播放器的「⋯」也能更改。沉浸模式將封面放大裁切並漸層融入背景，經典模式保留整張方形封面。兩種模式都適用深色及淺色。動態效果使用現有封面圖片，不下載官方影片。
+- Apple Music 的清單頁提供固定播放控制、隨機及重複按鈕。專輯曲序預覽僅供參考，按下一首會依 Apple Music 的實際播放順序跳轉。開啟隨機播放會隱藏曲序預覽。Spotify 與識歌模式提供前往音樂 App 的入口。
+- 在直向或橫向歌詞、專輯播放畫面按「⋯ → 匯入歌詞」，選擇有時間標記的 LRC、增強 LRC、TTML 或相應的 TXT、XML 檔。上限為 2 MB。LRC 支援 UTF-8、含位元組順序記號的 UTF-16，同時間的第二行會當作譯文。TTML 支援有起始時間的段落及含起訖時間的逐字標記。
+- 解析後的本機歌詞按音樂來源和曲目分開儲存。清除自動快取不會移除本機副本。App 沿用檔案內的譯文，不將本機歌詞交給線上翻譯服務。切歌後請重新選檔。要回復線上配對，從「⋯ → 移除本機歌詞」確認。此操作保留「檔案」中的原檔，刪除 App 則可能一併移除 App 內的副本。
+
+### 開發測試
+
+使用安裝 Xcode 的 Mac 可在專案根目錄執行下列獨立匯入測試。測試檔位於 App 與 Widget 的來源目錄之外。
+
+```sh
+xcrun swiftc -parse-as-library Shared/Models/LyricModels.swift Shared/Engine/LyricsParser.swift iOSApp/Services/ImportedLyrics.swift Tests/ImportChecks.swift -o /tmp/LyricsFlowZ-ImportChecks
+/tmp/LyricsFlowZ-ImportChecks
+```
+
+在 iPhone 上測試時，請確認切換封面後重新啟動 App 會保留選擇、清除快取後重新播放會復原本機歌詞，並在開啟選檔器後切換歌曲確認不會套用到另一首。開啟及關閉隨機播放，檢查清單和系統音樂 App 的狀態是否一致。
 
 ## 1.4 外觀
 

@@ -1,6 +1,5 @@
 import SwiftData
 import SwiftUI
-import UniformTypeIdentifiers
 
 // MARK: - Design Tokens (Editorial Minimalism + Lumen Micro-Glass + Hallmark/Emil)
 enum LFDesign {
@@ -189,7 +188,6 @@ struct MainDashboardView: View {
     @State private var showSearchSheet = false
     @State private var showSettings = false
     @State private var showShareCard = false
-    @State private var showFileImporter = false
 
     private var pillAnimation: Animation? {
         reduceMotion ? .easeOut(duration: 0.14) : LFDesign.lumenEase
@@ -253,15 +251,6 @@ struct MainDashboardView: View {
                     withAnimation(pillAnimation) {
                         activeBottomTab = .teleprompter
                     }
-                }
-            }
-            .fileImporter(
-                isPresented: $showFileImporter,
-                allowedContentTypes: [.plainText, .xml],
-                allowsMultipleSelection: false
-            ) { result in
-                if case .success(let urls) = result, let url = urls.first {
-                    coordinator.importLocalLyricFile(url: url)
                 }
             }
         }
