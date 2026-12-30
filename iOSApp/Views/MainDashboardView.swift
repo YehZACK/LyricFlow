@@ -64,49 +64,56 @@ enum LFDesign {
     static let sectionSpacing: CGFloat = 16
 }
 
-/// Tactile physical brushed-aluminum radio key button style (Braun / Dieter Rams hardware feel).
+/// The legend, indicator and metal cap form one continuous hit target.
 private struct RadioHardwareKeyStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let active: Bool
+    let showsLED: Bool
+    let legend: String
+    let led = Color(red: 0.32, green: 0.90, blue: 0.59)
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color(white: configuration.isPressed ? 0.78 : 0.91), location: 0.0),
-                                .init(color: Color(white: configuration.isPressed ? 0.72 : 0.83), location: 0.55),
-                                .init(color: Color(white: configuration.isPressed ? 0.64 : 0.73), location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(configuration.isPressed ? 0.25 : 0.72), .black.opacity(0.32)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.6
-                    )
-            )
-            .shadow(
-                color: .black.opacity(configuration.isPressed ? 0.18 : 0.42),
-                radius: configuration.isPressed ? 1.0 : 2.5,
-                x: 0,
-                y: configuration.isPressed ? 0.5 : 2.0
-            )
-            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.94 : 1.0)
-            .offset(y: !reduceMotion && configuration.isPressed ? 1.2 : 0)
-            .animation(
-                reduceMotion ? .easeOut(duration: 0.08) : LFDesign.chipSpring,
-                value: configuration.isPressed
-            )
+        let pressed = configuration.isPressed
+        let cap = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let highlight = Color(red: 0.43, green: 0.32, blue: 0.35)
+        let graphite = Color(red: 0.21, green: 0.17, blue: 0.19)
+        let wine = Color(red: 0.32, green: 0.18, blue: 0.22)
+        let top = pressed ? graphite : highlight
+        let bottom = pressed ? wine : graphite
+
+        VStack(spacing: 6) {
+            HStack(spacing: 3) {
+                if showsLED {
+                    Circle()
+                        .fill(active ? led : Color.white.opacity(0.24))
+                        .frame(width: 5, height: 5)
+                        .shadow(color: active ? led.opacity(0.7) : .clear, radius: 3)
+                }
+                Text(legend)
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .foregroundStyle(Color.white.opacity(active ? 1 : 0.8))
+            }
+            .frame(height: 12)
+            configuration.label
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(pressed ? led : Color(red: 1, green: 0.94, blue: 0.91))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background {
+                    cap.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: .black.opacity(0.48), radius: pressed ? 1 : 3, y: pressed ? 0 : 3)
+                        .allowsHitTesting(false)
+                }
+                .overlay {
+                    cap.strokeBorder(Color.white.opacity(pressed ? 0.10 : 0.21), lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                }
+                .offset(y: pressed && !reduceMotion ? 2 : 0)
+        }
+        .frame(minWidth: 44, maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .animation(reduceMotion ? nil : LFDesign.chipSpring, value: pressed)
     }
 }
 
@@ -271,6 +278,14 @@ struct MainDashboardView: View {
             }
             .background(LFDesign.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .alert("收音機播放控制", isPresented: Binding(
+                get: { coordinator.radioNotice != nil && !showFullScreen },
+                set: { if !$0 { coordinator.radioNotice = nil } }
+            )) {
+                Button("好", role: .cancel) { coordinator.radioNotice = nil }
+            } message: {
+                Text(coordinator.radioNotice ?? "")
+            }
         }
     }
 
@@ -354,8 +369,8 @@ struct MainDashboardView: View {
             radioHardwareDeck(isPlaying: isPlaying)
         }
         .padding(16)
-        .background(radioChassisBackground(base: chassisBase, tint: artworkTint))
-        .overlay(radioChassisBorder)
+        .background(radioChassisBackground(base: chassisBase, tint: artworkTint).allowsHitTesting(false))
+        .overlay(radioChassisBorder.allowsHitTesting(false))
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.20),
             radius: 16,
@@ -585,13 +600,13 @@ struct MainDashboardView: View {
                         )
                 }
             }
-            .frame(width: 64)
+            .frame(minWidth: 28, idealWidth: 64, maxWidth: 64)
             .padding(.bottom, 1)
             .accessibilityHidden(true)
 
             HStack(spacing: 8) {
                 radioKeyButton(
-                    label: "SHUFFLE",
+                    label: "SHUFFLE", symbol: "shuffle",
                     ledActive: coordinator.isShuffleEnabled,
                     showLed: true,
                     accessibilityLabel: coordinator.isShuffleEnabled ? "關閉隨機播放" : "開啟隨機播放"
@@ -600,7 +615,7 @@ struct MainDashboardView: View {
                 }
 
                 radioKeyButton(
-                    label: "PLAY",
+                    label: isPlaying ? "PAUSE" : "PLAY", symbol: isPlaying ? "pause.fill" : "play.fill",
                     ledActive: isPlaying,
                     showLed: true,
                     accessibilityLabel: isPlaying ? "暫停播放" : "開始播放"
@@ -609,7 +624,7 @@ struct MainDashboardView: View {
                 }
 
                 radioKeyButton(
-                    label: "PREVIOUS",
+                    label: "PREV", symbol: "backward.fill",
                     ledActive: false,
                     showLed: false,
                     accessibilityLabel: "上一首"
@@ -618,7 +633,7 @@ struct MainDashboardView: View {
                 }
 
                 radioKeyButton(
-                    label: "NEXT",
+                    label: "NEXT", symbol: "forward.fill",
                     ledActive: false,
                     showLed: false,
                     accessibilityLabel: "下一首"
@@ -632,40 +647,22 @@ struct MainDashboardView: View {
 
     private func radioKeyButton(
         label: String,
+        symbol: String,
         ledActive: Bool,
         showLed: Bool,
         accessibilityLabel: String,
         action: @escaping () -> Void
     ) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 4) {
-                if showLed {
-                    Circle()
-                        .fill(ledActive ? Color(red: 0.24, green: 0.88, blue: 0.46) : Color.white.opacity(0.22))
-                        .frame(width: 5, height: 5)
-                        .shadow(color: ledActive ? Color(red: 0.24, green: 0.88, blue: 0.46).opacity(0.75) : .clear, radius: 3)
-                }
-                Text(label)
-                    .font(.system(size: 8.5, weight: .semibold, design: .rounded))
-                    .tracking(0.3)
-                    .foregroundStyle(Color.white.opacity(0.78))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .frame(height: 12)
-
-            Button {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                action()
-            } label: {
-                Color.clear
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 30)
-            }
-            .buttonStyle(RadioHardwareKeyStyle())
-            .accessibilityLabel(accessibilityLabel)
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            coordinator.performRadioAction(action)
+        } label: {
+            Image(systemName: symbol)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
+        .buttonStyle(RadioHardwareKeyStyle(active: ledActive, showsLED: showLed, legend: label))
+        .accessibilityLabel(accessibilityLabel)
     }
 
     // MARK: - Live Artist Discovery Cards (Spotify-style: 藝人簡介 / 提供者 / 熱門作品 / 佇列中下一首)

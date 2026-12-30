@@ -16,6 +16,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     public var onStatusChange: ((String) -> Void)?
     public var onPlaybackModesChanged: ((Bool, PlaybackRepeatMode) -> Void)?
 
+    public var onControlError: ((String) -> Void)?
     public var onSeekError: ((String) -> Void)?
     private var credentials = SpotifyCredentials.load()
     private var accessToken: String? { credentials?.clientID == clientID ? credentials?.access : nil }
@@ -306,37 +307,30 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         }
     }
 
+    private func control(_ path: String, method: String) {
+        let sessionID = generation
+        Task { [weak self] in
+            guard let self, self.generation == sessionID else { return }
+            let ok = await self.sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/" + path, method: method)
+            guard self.generation == sessionID else { return }
+            if !ok {
+                self.onControlError?("Spotify 未接受操作。請確認 Premium、播放裝置、網路及播放控制授權。")
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard self.generation == sessionID, self.pollingTask != nil else { return }
+            _ = await self.fetchCurrentlyPlaying(allowRefreshRetry: true)
+        }
+    }
+
     public func togglePlayPause(currentlyPlaying: Bool) {
-        let endpoint = currentlyPlaying ? "https://api.spotify.com/v1/me/player/pause" : "https://api.spotify.com/v1/me/player/play"
-        Task {
-            _ = await sendPlayerCommand(urlString: endpoint, method: "PUT")
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
-        }
+        control(currentlyPlaying ? "pause" : "play", method: "PUT")
     }
 
-    public func nextTrack() {
-        Task {
-            _ = await sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/next", method: "POST")
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
-        }
-    }
-
-    public func previousTrack() {
-        Task {
-            _ = await sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/previous", method: "POST")
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
-        }
-    }
+    public func nextTrack() { control("next", method: "POST") }
+    public func previousTrack() { control("previous", method: "POST") }
 
     public func setShuffle(_ enabled: Bool) {
-        Task {
-            _ = await sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/shuffle?state=\(enabled ? "true" : "false")", method: "PUT")
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
-        }
+        control("shuffle?state=\(enabled)", method: "PUT")
     }
 
     public func setRepeat(_ mode: PlaybackRepeatMode) {

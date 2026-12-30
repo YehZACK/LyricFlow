@@ -197,6 +197,8 @@ public final class AppCoordinator {
         isMarkedInstrumental = false
         isFavorite = false
         trackCredits = nil
+        radioRefresh?.cancel()
+        radioNotice = nil
         seekError = nil
         audioFormat = nil
         upNextTrack = nil
@@ -379,6 +381,37 @@ public final class AppCoordinator {
         }
     }
 
+    public var radioNotice: String?
+    @ObservationIgnored private var radioRefresh: Task<Void, Never>?
+
+    /// Do not fake playback state when the app only recognizes ambient audio.
+    public func performRadioAction(_ action: () -> Void) {
+        radioRefresh?.cancel()
+        radioNotice = nil
+        switch selectedSource {
+        case .shazam:
+            radioNotice = "識歌模式只能辨識環境音樂。請先切換至 Apple Music 或 Spotify。"
+        case .spotify:
+            guard spotify.isConnected else {
+                radioNotice = "請先在設定中登入 Spotify，再選擇播放裝置。"
+                return
+            }
+            action()
+        case .appleMusic:
+            action()
+            // A system-player notification can arrive late or be coalesced.
+            radioRefresh = Task { [weak self] in
+                for delay in [250_000_000, 650_000_000] {
+                    try? await Task.sleep(nanoseconds: UInt64(delay))
+                    guard !Task.isCancelled, let self, self.selectedSource == .appleMusic else { return }
+                    self.appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: self.snapshot)
+                }
+                guard let self, self.snapshot == nil else { return }
+                self.radioNotice = "請確認已允許音樂存取，並先在 Apple Music 播放一首歌。"
+            }
+        }
+    }
+
     public func togglePlayPause() {
         switch selectedSource {
         case .appleMusic:
@@ -417,9 +450,7 @@ public final class AppCoordinator {
         case .appleMusic:
             appleMusic.toggleShuffle()
         case .spotify:
-            let nextState = !isShuffleEnabled
-            isShuffleEnabled = nextState
-            spotify.setShuffle(nextState)
+            spotify.setShuffle(!isShuffleEnabled)
         case .shazam:
             break
         }
@@ -585,6 +616,10 @@ public final class AppCoordinator {
             guard let self, self.selectedSource == .spotify else { return }
             self.audioFormat = snap != nil ? AudioFormatInfo(label: "Spotify 串流音訊", iconName: "waveform") : nil
             self.handleSnapshot(snap)
+        }
+        spotify.onControlError = { [weak self] message in
+            guard let self, self.selectedSource == .spotify else { return }
+            self.radioNotice = message
         }
         spotify.onSeekError = { [weak self] message in
             guard let self, self.selectedSource == .spotify else { return }
