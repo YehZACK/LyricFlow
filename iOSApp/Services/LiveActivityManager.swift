@@ -70,6 +70,10 @@ public final class LiveActivityManager {
         }
     }
 
+    public func flush() async {
+        await writer?.value
+    }
+
     public func stop() {
         writer?.cancel()
         writer = nil

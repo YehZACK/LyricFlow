@@ -9,7 +9,7 @@ struct SettingsAndPaywallView: View {
     var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.16"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.17"
     }()
 
     var body: some View {
@@ -642,20 +642,16 @@ private struct LockLyricsSettingsView: View {
         let accent: Color = coordinator.lockUseArtworkColor ? coordinator.artworkPalette.accent : Color(red: 0.94, green: 0.25, blue: 0.46)
         let index = coordinator.activeLineIndex ?? -1
         let lines = coordinator.lyrics?.lines ?? []
-        let previous = lines.indices.contains(index - 1) ? lines[index - 1] : nil
         let line = lines.indices.contains(index) ? lines[index] : nil
-        let next = lines.indices.contains(index + 1) ? lines[index + 1] : nil
         let text = line?.text ?? "跟著音樂，讓每一句歌詞輕輕滑過"
         let translated = coordinator.lockScreenShowTranslation
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 LockLyricCard(
-                    previous: previous?.text,
-                    previousTranslation: translated ? previous?.translatedText : nil,
+                    lineIndex: index,
                     current: text,
                     translation: translated ? line?.translatedText : nil,
-                    next: next?.text,
                     fontSize: LockLyricLayout.fontSize(coordinator.lockFontSize),
                     tint: coordinator.lockUseArtworkColor ? accent : nil,
                     compatibilityGlass: coordinator.lockGlassCompatibility
@@ -758,7 +754,7 @@ private struct LockLyricsSettingsView: View {
                 }
                 .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-                Text("歌詞卡會保留固定高度。即時動態開啟時，iOS 可能在動態島保留空間，App 不會在島上顯示歌詞。")
+                Text("每次顯示一句，換句時向上滑動。若 iOS 暫停背景更新，可輕點鎖定畫面的歌詞卡重新同步。系統可能限制動畫或保留動態島空間。")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)

@@ -88,10 +88,11 @@ public final class AppCoordinator {
     /// Zero artificial lead-time so lyrics match the exact audio timestamp (no early jump, no delay).
     private let defaultLeadOffsetMs: Double = 0
     @ObservationIgnored private var backgroundSync: UIBackgroundTaskIdentifier = .invalid
-    @ObservationIgnored private var backgroundDeadline: Task<Void, Never>?
+    @ObservationIgnored private var inBackground = false
     /// Finish the current playback synchronization during the finite background
     /// grace period. Never restart the task until another foreground session.
     public func handleScenePhase(_ phase: ScenePhase) {
+        inBackground = phase == .background
         guard liveActivityEnabled else { return }
         if phase == .active {
             finishBackgroundSync()
@@ -104,17 +105,10 @@ public final class AppCoordinator {
             }
             tickSync()
             pushLiveActivityUpdate(startIfNeeded: false)
-            guard backgroundSync != .invalid else { return }
-            backgroundDeadline = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 25_000_000_000)
-                if !Task.isCancelled { self?.finishBackgroundSync() }
-            }
         }
     }
 
     private func finishBackgroundSync() {
-        backgroundDeadline?.cancel()
-        backgroundDeadline = nil
         guard backgroundSync != .invalid else { return }
         UIApplication.shared.endBackgroundTask(backgroundSync)
         backgroundSync = .invalid
@@ -134,6 +128,13 @@ public final class AppCoordinator {
         wireCallbacks()
         observeAudioRouteChanges()
         startTicker()
+        SyncLockLyricsIntent.refresh = { [weak self] in
+            guard let self, self.liveActivityEnabled, self.liveActivity.isRunning else { return }
+            if self.selectedSource == .appleMusic { self.appleMusic.emitSnapshot() }
+            self.syncActiveLine()
+            self.pushLiveActivityUpdate(startIfNeeded: false)
+            await self.liveActivity.flush()
+        }
     }
 
     public func attachModelContext(_ context: ModelContext) {
@@ -806,7 +807,9 @@ public final class AppCoordinator {
     private func startTicker() {
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 50_000_000) // 20 fps tight beat sync
+                // Avoid 20 fps polling while only the lock screen is visible.
+                let background = self?.inBackground == true
+                try? await Task.sleep(nanoseconds: background ? 200_000_000 : 50_000_000)
                 guard let self else { break }
                 self.tickSync()
             }
@@ -847,10 +850,6 @@ public final class AppCoordinator {
         guard liveActivityEnabled else { return }
         guard let snap = snapshot else { return }
         let current = currentLineText ?? (isMarkedInstrumental ? "純音樂欣賞中" : snap.title)
-        let prevLineObj: LyricLine? = {
-            guard let doc = lyrics, let idx = activeLineIndex, idx > 0, doc.lines.indices.contains(idx - 1) else { return nil }
-            return doc.lines[idx - 1]
-        }()
         let nextLineObj: LyricLine? = {
             guard let doc = lyrics else { return nil }
             if let idx = activeLineIndex {
@@ -890,8 +889,6 @@ public final class AppCoordinator {
         var state = LyricActivityAttributes.ContentState(
             trackTitle: clipped(snap.title, bytes: 128) ?? "",
             artist: clipped(snap.artist, bytes: 96) ?? "",
-            previousLine: clipped(prevLineObj?.text),
-            previousTranslatedLine: lockScreenShowTranslation ? clipped(prevLineObj?.translatedText) : nil,
             currentLine: text,
             translatedLine: includeTranslation ? clipped(line?.translatedText) : nil,
             nextLine: clipped(nextLineObj?.text),
@@ -909,6 +906,14 @@ public final class AppCoordinator {
         if snap.isPlaying, let next = nextLineObj, next.startTime > pos {
             let offset = trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs
             state.nextLineDate = snap.trackStartDate.addingTimeInterval(next.startTime - offset / 1000)
+            if let lines = lyrics?.lines {
+                let upcoming = lines.dropFirst((activeLineIndex ?? -1) + 2).prefix(24)
+                state.buffer(upcoming.map { item in
+                    .init(delay: item.startTime - next.startTime,
+                          text: clipped(item.text) ?? "",
+                          translation: includeTranslation ? clipped(item.translatedText) : nil)
+                })
+            }
         }
 
         if startIfNeeded && snap.isPlaying && !liveActivity.isRunning {

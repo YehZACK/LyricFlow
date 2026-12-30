@@ -1,3 +1,4 @@
+import AppIntents
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -6,16 +7,19 @@ struct LyricLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LyricActivityAttributes.self) { context in
             let state = context.state.displayed(isStale: context.isStale)
-            LockLyricCard(
-                previous: state.previousLine,
-                previousTranslation: state.showLockTranslation ? state.previousTranslatedLine : nil,
-                current: state.currentLine,
-                translation: state.showLockTranslation ? state.translatedLine : nil,
-                next: state.nextLine,
-                fontSize: LockLyricLayout.fontSize(state.islandFontSize),
-                tint: state.useArtworkColor ? colorFromHex(state.tintHex) : nil,
-                compatibilityGlass: state.compatibilityGlass == true
-            )
+            Button(intent: SyncLockLyricsIntent()) {
+                LockLyricCard(
+                    lineIndex: state.lineIndex,
+                    current: state.currentLine,
+                    translation: state.showLockTranslation ? state.translatedLine : nil,
+                    fontSize: LockLyricLayout.fontSize(state.islandFontSize),
+                    tint: state.useArtworkColor ? colorFromHex(state.tintHex) : nil,
+                    compatibilityGlass: state.compatibilityGlass == true
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("點兩下重新同步歌詞")
             .activityBackgroundTint(Color.black.opacity(0.01))
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { _ in

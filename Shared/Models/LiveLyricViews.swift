@@ -1,57 +1,66 @@
 #if os(iOS)
 import SwiftUI
+import AppIntents
+
+struct SyncLockLyricsIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "重新同步鎖定畫面歌詞"
+    static var openAppWhenRun: Bool = false
+    @MainActor static var refresh: (@MainActor () async -> Void)?
+
+    @MainActor func perform() async throws -> some IntentResult {
+        await Self.refresh?()
+        return .result()
+    }
+}
 
 struct LockLyricCard: View {
-    let previous: String?
-    let previousTranslation: String?
+    let lineIndex: Int?
     let current: String
     let translation: String?
-    let next: String?
     let fontSize: CGFloat
     let tint: Color?
     var compatibilityGlass = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let displayCurrent = current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "等待同步歌詞…"
-            : current
-
-        VStack(spacing: 0) {
-            secondary(previous, size: 12, opacity: 0.68, height: LockLyricLayout.previous)
-            secondary(previousTranslation, size: 11, opacity: 0.56, height: LockLyricLayout.previousTranslation)
-            Text(verbatim: displayCurrent)
-                .font(.system(size: fontSize, weight: .bold))
-                .foregroundStyle(Color.white)
-                .lineLimit(2)
-                .minimumScaleFactor(0.78)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .frame(height: LockLyricLayout.current, alignment: .center)
-                .clipped()
-            secondary(translation, size: 13, opacity: 0.94, height: LockLyricLayout.translation)
-            secondary(next, size: 12, opacity: 0.66, height: LockLyricLayout.next)
+        let original = LockLyricLayout.singleLine(current)
+        let subtitle = LockLyricLayout.singleLine(translation)
+        let key = "\(lineIndex ?? -1)|\(original)"
+        let slide = AnyTransition.asymmetric(
+            insertion: .move(edge: .bottom).combined(with: .opacity),
+            removal: .move(edge: .top).combined(with: .opacity)
+        )
+        ZStack {
+            VStack(spacing: LockLyricLayout.gap) {
+                Text(verbatim: original.isEmpty ? "等待同步歌詞…" : original)
+                    .font(.system(size: fontSize, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(subtitle.isEmpty ? 3 : 2)
+                    .minimumScaleFactor(0.68)
+                    .frame(maxHeight: subtitle.isEmpty ? LockLyricLayout.content : LockLyricLayout.current)
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .font(.system(size: fontSize * 0.70, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.74)
+                        .frame(maxHeight: LockLyricLayout.translation)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.center)
+            .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: LockLyricLayout.height)
+            .id(key)
+            .transition(reduceMotion ? .opacity : slide)
         }
-        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
-        .padding(.horizontal, 16)
-        .padding(.vertical, LockLyricLayout.inset)
-        .frame(maxWidth: .infinity)
-        .frame(height: LockLyricLayout.height)
+        .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.36), value: key)
+        .clipped()
         .background {
             LockGlassBackground(tint: tint, compatibility: compatibilityGlass)
         }
-        .transaction { $0.animation = nil }
-    }
-
-    private func secondary(_ value: String?, size: CGFloat, opacity: Double, height: CGFloat) -> some View {
-        Text(verbatim: LockLyricLayout.singleLine(value))
-            .font(.system(size: size, weight: .medium))
-            .foregroundStyle(Color.white.opacity(opacity))
-            .lineLimit(1)
-            .minimumScaleFactor(0.82)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .clipped()
-            .accessibilityHidden(value?.isEmpty ?? true)
     }
 }
 

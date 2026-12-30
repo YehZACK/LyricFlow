@@ -30,19 +30,50 @@ public struct LyricActivityAttributes: ActivityAttributes {
         public var hideDynamicIsland: Bool? = true
         public var compatibilityGlass: Bool?
 
-        /// ActivityKit can redraw once at the stale boundary even when the
-        /// process is suspended. Never advance a paused snapshot.
-        public func displayed(isStale: Bool) -> Self {
-            guard isStale, isPlaying, nextLineDate != nil, let nextLine else { return self }
+        // Relative to nextLineDate, so small changes to the playback anchor
+        // do not invalidate the entire buffer. These cues do not schedule wakes.
+        public struct Cue: Codable, Hashable, Sendable {
+            let delay: TimeInterval
+            let text: String
+            let translation: String?
+        }
+        public var upcoming: [Cue]?
+
+        mutating func buffer(_ cues: [Cue]) {
+            upcoming = nil
+            guard isPlaying, nextLineDate != nil, nextLine != nil else { return }
+            let encoder = JSONEncoder()
+            guard let base = try? encoder.encode(self) else { return }
+            var remaining = 3600 - base.count - 32
+            var accepted = [Cue]()
+            for cue in cues.prefix(24) {
+                guard let data = try? encoder.encode(cue), data.count + 1 <= remaining else { break }
+                accepted.append(cue)
+                remaining -= data.count + 1
+            }
+            if !accepted.isEmpty { upcoming = accepted }
+        }
+
+        public func displayed(isStale: Bool, at now: Date = Date()) -> Self {
+            guard isPlaying, let boundary = nextLineDate, let nextLine,
+                  isStale || now >= boundary else { return self }
             var copy = self
             copy.previousLine = currentLine
             copy.previousTranslatedLine = translatedLine
             copy.currentLine = nextLine
             copy.translatedLine = nextTranslatedLine
+            copy.lineIndex = (lineIndex ?? -1) + 1
+            let elapsed = now.timeIntervalSince(boundary)
+            for cue in upcoming ?? [] {
+                guard cue.delay <= elapsed else { break }
+                copy.currentLine = cue.text
+                copy.translatedLine = cue.translation
+                copy.lineIndex = (copy.lineIndex ?? 0) + 1
+            }
+            copy.upcoming = nil
             copy.nextLine = nil
             copy.nextTranslatedLine = nil
             copy.nextLineDate = nil
-            copy.lineIndex = (lineIndex ?? -1) + 1
             copy.marqueeStep = 0
             return copy
         }

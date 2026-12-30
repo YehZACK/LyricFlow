@@ -260,14 +260,68 @@ struct MainDashboardView: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    // MARK: - Editorial Header
+    // MARK: - AurisMUSIC header
+    private var brandTile: some View {
+        let tile = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let coral = Color(red: 1, green: 0.34, blue: 0.38)
+        let ruby = Color(red: 0.87, green: 0.01, blue: 0.21)
+        return ZStack {
+            tile.fill(LinearGradient(colors: [coral, .pink, ruby],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+            tile.fill(LinearGradient(colors: [.white.opacity(0.20), .clear],
+                                     startPoint: .top, endPoint: .center))
+            HStack(alignment: .center, spacing: 2) {
+                Capsule().frame(width: 2.5, height: 8)
+                Capsule().frame(width: 2.5, height: 15)
+                Image(systemName: "music.note")
+                    .font(.system(size: 23, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .shadow(color: ruby.opacity(0.55), radius: 1, y: 1)
+            tile.strokeBorder(LinearGradient(colors: [.white.opacity(0.70), .white.opacity(0.08),
+                                                     .white.opacity(0.32)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing),
+                              lineWidth: 1)
+        }
+        .frame(width: 42, height: 42)
+        .shadow(color: ruby.opacity(0.24), radius: 5, y: 3)
+        .accessibilityHidden(true)
+    }
+
     private var headerRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                brandTitle.fixedSize()
+                Spacer(minLength: 0)
+                networkBadge.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                brandTitle
+                networkBadge
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 4)
+    }
+
+    private var brandTitle: some View {
         let isPlaying = coordinator.snapshot?.isPlaying == true
-        return HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("AurisMUSIC")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.primary)
+        return HStack(spacing: 9) {
+            brandTile
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text("Auris")
+                        .font(.system(size: 23, weight: .bold))
+                        .foregroundStyle(.primary)
+                    Text("MUSIC")
+                        .font(.system(size: 21, weight: .heavy))
+                        .foregroundStyle(colorScheme == .dark
+                            ? Color(red: 1, green: 0.40, blue: 0.49)
+                            : Color(red: 0.77, green: 0.02, blue: 0.20))
+                }
+                .kerning(-0.6)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("AurisMUSIC")
                 HStack(spacing: 6) {
                     ServiceBrandIcon(source: coordinator.selectedSource, size: 18)
                     Text(isPlaying ? "\(coordinator.selectedSource.rawValue) 同步中" : "\(coordinator.selectedSource.rawValue) 待命中")
@@ -277,45 +331,47 @@ struct MainDashboardView: View {
                         .animation(LFDesign.chipSpring, value: isPlaying)
                 }
             }
-            Spacer()
-
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                networkTelemetry.measureLatency()
-            } label: {
-                VStack(alignment: .trailing, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Image(systemName: networkTelemetry.connectionKind.iconName)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(networkTelemetry.connectionKind == .offline ? LFDesign.destructive : .primary.opacity(0.78))
-                        Text(networkTelemetry.connectionKind.rawValue)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.primary.opacity(0.86))
-                        if let ms = networkTelemetry.latencyMs {
-                            Text("·")
-                                .foregroundStyle(.secondary)
-                            Text("\(ms) ms")
-                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(networkTelemetry.latencyColor)
-                                .contentTransition(.numericText())
-                        } else if networkTelemetry.connectionKind != .offline {
-                            Text("…")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Text("歌詞流量 \(networkTelemetry.formattedTraffic)")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(LFChipPressButtonStyle())
-            .accessibilityLabel("網路連線狀態與延遲，點擊重新測速")
         }
-        .padding(.bottom, 4)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+    }
+
+    private var networkBadge: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            networkTelemetry.measureLatency()
+        } label: {
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: networkTelemetry.connectionKind.iconName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(networkTelemetry.connectionKind == .offline ? LFDesign.destructive : .primary.opacity(0.78))
+                    Text(networkTelemetry.connectionKind.rawValue)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.primary.opacity(0.86))
+                    if let ms = networkTelemetry.latencyMs {
+                        Text("·")
+                            .foregroundStyle(.secondary)
+                        Text("\(ms) ms")
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(networkTelemetry.latencyColor)
+                            .contentTransition(.numericText())
+                    } else if networkTelemetry.connectionKind != .offline {
+                        Text("…")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text("歌詞流量 \(networkTelemetry.formattedTraffic)")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(LFChipPressButtonStyle())
+        .accessibilityLabel("網路連線狀態與延遲，點擊重新測速")
     }
 
     // MARK: - Retro Radio Hardware Card (Broken into clean subviews for fast Swift type-checking)
