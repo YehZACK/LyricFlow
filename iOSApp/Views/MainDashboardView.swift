@@ -176,6 +176,7 @@ struct MainDashboardView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
 
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var activeBottomTab: DashboardBottomTab = .home
@@ -183,7 +184,9 @@ struct MainDashboardView: View {
     @State private var showFullScreen = false
     @State private var didAutoOpenFullScreen = false
     @State private var showSearchSheet = false
+    @State private var isBioExpanded = false
     @State private var networkTelemetry = NetworkTelemetryMonitor.shared
+    @State private var artistService = ArtistInfoService.shared
 
     var body: some View {
         // Official iOS 26 Native Liquid Glass TabView:
@@ -215,10 +218,18 @@ struct MainDashboardView: View {
             coordinator.attachModelContext(modelContext)
             coordinator.startMonitoring()
             networkTelemetry.start()
+            refreshArtistProfile()
             if coordinator.openFullScreenOnLaunch && !didAutoOpenFullScreen {
                 didAutoOpenFullScreen = true
                 showFullScreen = true
             }
+        }
+        .onChange(of: coordinator.snapshot?.artist) { _, _ in
+            isBioExpanded = false
+            refreshArtistProfile()
+        }
+        .onChange(of: coordinator.snapshot?.title) { _, _ in
+            refreshArtistProfile()
         }
         .fullScreenCover(isPresented: $showFullScreen) {
             FullScreenLyricsView(appScheme: colorScheme)
@@ -232,17 +243,25 @@ struct MainDashboardView: View {
         .preferredColorScheme(appearance.colorScheme)
     }
 
+    private func refreshArtistProfile() {
+        artistService.update(
+            artist: coordinator.snapshot?.artist,
+            title: coordinator.snapshot?.title,
+            album: coordinator.snapshot?.album
+        )
+    }
+
     private var homeTabContent: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: LFDesign.sectionSpacing) {
                     headerRow
                     retroRadioPlayerCard
-                    displayModesCard
+                    artistDiscoverySection
                 }
                 .padding(.horizontal, LFDesign.outerPadding)
                 .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.bottom, 28)
             }
             .background(LFDesign.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -322,7 +341,6 @@ struct MainDashboardView: View {
                 return min(1, max(0, realElapsed / snap.duration))
             }()
 
-            // Deep warm espresso-wine hardware chassis inspired by classic Braun / retro vinyl radio
             let chassisBase = Color(red: 0.145, green: 0.086, blue: 0.102)
             let screenBase = Color(red: 0.188, green: 0.118, blue: 0.137)
             let artworkTint = coordinator.artworkPalette.accent
@@ -330,7 +348,6 @@ struct MainDashboardView: View {
             VStack(spacing: 14) {
                 // Recessed Top Display Window (Tap anywhere to open Full-Screen Lyrics)
                 VStack(alignment: .leading, spacing: 14) {
-                    // Upper Row: Album Art + Status + Title + Artist
                     HStack(alignment: .top, spacing: 14) {
                         Group {
                             if let art = coordinator.artworkImage {
@@ -437,7 +454,6 @@ struct MainDashboardView: View {
                                 .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5)
                         )
 
-                        // Slim hardware playback progress bar
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule()
@@ -479,7 +495,6 @@ struct MainDashboardView: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("開啟全螢幕提詞機")
 
-                // Subtle recessed deck groove
                 Rectangle()
                     .fill(Color.white.opacity(0.06))
                     .frame(height: 0.8)
@@ -487,7 +502,6 @@ struct MainDashboardView: View {
 
                 // Lower Hardware Deck: Braun Speaker Grille (Left) + 4 Tactile Silver Keys (Right)
                 HStack(alignment: .bottom, spacing: 12) {
-                    // Left Speaker Grille (7 recessed horizontal slits)
                     VStack(spacing: 4) {
                         ForEach(0..<7, id: \.self) { _ in
                             Capsule()
@@ -503,7 +517,6 @@ struct MainDashboardView: View {
                     .padding(.bottom, 1)
                     .accessibilityHidden(true)
 
-                    // Right 4 Physical Brushed-Aluminum Keys
                     HStack(spacing: 6) {
                         radioKeyButton(
                             label: "SHUFFLE",
@@ -619,49 +632,406 @@ struct MainDashboardView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - Display Mode Rows
-    private var displayModesCard: some View {
-        @Bindable var coord = coordinator
-        return VStack(spacing: 0) {
-            rowHeader(title: "顯示位置")
-
-            HStack {
-                Label("桌面小工具", systemImage: "square.grid.2x2")
-                    .font(.system(size: 14, weight: .regular))
-                Spacer()
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    coordinator.refreshHomeWidget()
-                } label: {
-                    Text("立即更新")
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
+    // MARK: - Live Artist Discovery Cards (Spotify-style: 藝人簡介 / 提供者 / 熱門作品 / 佇列中下一首)
+    @ViewBuilder
+    private var artistDiscoverySection: some View {
+        if let snap = coordinator.snapshot, !snap.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            VStack(spacing: LFDesign.sectionSpacing) {
+                artistProfileCard(info: artistService.currentInfo, fallbackArtist: snap.artist)
+                trackCreditsCard(info: artistService.currentInfo, snapshot: snap)
+                if let releases = artistService.currentInfo?.topReleases, !releases.isEmpty {
+                    topReleasesCard(releases: releases, artistName: artistService.currentInfo?.artistName ?? snap.artist)
                 }
-                .lfOfficialGlassButton(controlSize: .small)
+                upNextCard
             }
-            .padding(.vertical, 9)
-
-            Divider().overlay(LFDesign.hairline)
-
-            Toggle(isOn: $coord.showTranslation) {
-                Label("自動繁中翻譯", systemImage: "character.book.closed")
-                    .font(.system(size: 14, weight: .regular))
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.wave.2.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(LFDesign.accent)
+                    Text("藝人資訊偵測")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                }
+                Text("開始播放音樂後，這裡會自動偵測並顯示目前歌手的藝人簡介、提供者、熱門作品與佇列中下一首。")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(3)
             }
-            .tint(LFDesign.accent)
-            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .lfCard()
         }
+    }
+
+    private func artistProfileCard(info: ArtistProfileInfo?, fallbackArtist: String) -> some View {
+        let displayName = info?.artistName ?? fallbackArtist
+        return VStack(alignment: .leading, spacing: 0) {
+            // Top Hero Portrait Image with "藝人簡介" overlay
+            ZStack(alignment: .topLeading) {
+                Group {
+                    if let portraitURL = info?.portraitURL {
+                        AsyncImage(url: portraitURL) { phase in
+                            switch phase {
+                            case .success(let img):
+                                img.resizable().aspectRatio(contentMode: .fill)
+                            default:
+                                fallbackHeroImage
+                            }
+                        }
+                    } else {
+                        fallbackHeroImage
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 210)
+                .clipped()
+                .overlay(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(0.45), location: 0.0),
+                            .init(color: .clear, location: 0.35),
+                            .init(color: .black.opacity(0.28), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                HStack {
+                    Text("藝人簡介")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
+                    Spacer()
+                    if artistService.isLoading {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(0.8)
+                    }
+                }
+                .padding(14)
+            }
+
+            // Bottom Body: Name + Verified Badge + Action Button + Fans + Bio
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(displayName)
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 15))
+                                .foregroundStyle(Color(red: 0.28, green: 0.78, blue: 0.56))
+                        }
+
+                        let metaLine: String = {
+                            var parts: [String] = []
+                            if let fans = info?.formattedFans { parts.append(fans) }
+                            if let genre = info?.genre { parts.append(genre) }
+                            if parts.isEmpty, let albums = info?.albumCount, albums > 0 {
+                                parts.append("\(albums) 張發行作品")
+                            }
+                            return parts.isEmpty ? "正在即時偵測藝人資料…" : parts.joined(separator: " · ")
+                        }()
+                        Text(metaLine)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if let targetURL = info?.appleMusicURL ?? info?.wikiURL {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            openURL(targetURL)
+                        } label: {
+                            Text(info?.appleMusicURL != nil ? "藝人頁" : "維基")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                        }
+                        .lfOfficialGlassButton(controlSize: .small)
+                    }
+                }
+
+                if let bio = info?.bio, !bio.isEmpty {
+                    Text(bio)
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(3.5)
+                        .lineLimit(isBioExpanded ? nil : 3)
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                isBioExpanded.toggle()
+                            }
+                        }
+                }
+            }
+            .padding(16)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: LFDesign.cardRadius, style: .continuous)
+                .fill(LFDesign.surface)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: LFDesign.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: LFDesign.cardRadius, style: .continuous)
+                .strokeBorder(LFDesign.hairline, lineWidth: 0.6)
+        )
+        .shadow(
+            color: LFDesign.shadowPrimary.opacity(colorScheme == .dark ? 0.28 : 0.048),
+            radius: 11,
+            x: 0,
+            y: 9
+        )
+    }
+
+    @ViewBuilder
+    private var fallbackHeroImage: some View {
+        if let art = coordinator.artworkImage {
+            Image(uiImage: art)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+        } else {
+            LinearGradient(
+                colors: [coordinator.artworkPalette.accent.opacity(0.6), coordinator.artworkPalette.base],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .overlay {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 46))
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+        }
+    }
+
+    private func trackCreditsCard(info: ArtistProfileInfo?, snapshot: PlaybackSnapshot) -> some View {
+        let primaryArtist = info?.artistName ?? snapshot.artist
+        let albumDisplay = info?.albumName ?? snapshot.album
+        let yearAndGenre = [info?.releaseYear.map { "\($0) 年發行" }, info?.genre]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("提供者")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if let year = info?.releaseYear {
+                    Text(year)
+                        .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(primaryArtist)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text("主要藝人")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let url = info?.appleMusicURL {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        openURL(url)
+                    } label: {
+                        Text("查看作品")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                    }
+                    .lfOfficialGlassButton(controlSize: .small)
+                }
+            }
+
+            if let featured = info?.featuredArtists, !featured.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(featured.joined(separator: "、"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text("合作藝人")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if !albumDisplay.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(albumDisplay)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    Text(yearAndGenre.isEmpty ? "收錄專輯" : "收錄專輯 · \(yearAndGenre)")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let copyright = info?.copyright, !copyright.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(copyright)
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .lfCard()
     }
 
-    private func rowHeader(title: String) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-            Spacer()
+    private func topReleasesCard(releases: [ArtistReleaseItem], artistName: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("\(artistName) 的熱門作品")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer()
+                Text("Apple Music")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(releases) { item in
+                Button {
+                    if let url = item.storeURL {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        openURL(url)
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        Group {
+                            if let artURL = item.artworkURL {
+                                AsyncImage(url: artURL) { phase in
+                                    if let img = phase.image {
+                                        img.resizable().aspectRatio(contentMode: .fill)
+                                    } else {
+                                        LFDesign.subtleFill.overlay {
+                                            Image(systemName: "music.note").foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            } else {
+                                LFDesign.subtleFill.overlay {
+                                    Image(systemName: "music.note").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(width: 46, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title)
+                                .font(.system(size: 14.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(item.subtitle)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if item.storeURL != nil {
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lfCard()
+    }
+
+    private var upNextCard: some View {
+        let nextTrack = coordinator.upNextQueue.first
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("佇列中下一首")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showFullScreen = true
+                } label: {
+                    Text("開啟播放器")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let nextTrack {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    coordinator.nextTrack()
+                } label: {
+                    HStack(spacing: 12) {
+                        Group {
+                            if let data = nextTrack.artworkData, let img = UIImage(data: data) {
+                                Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
+                            } else if let url = nextTrack.artworkURL {
+                                AsyncImage(url: url) { phase in
+                                    if let img = phase.image {
+                                        img.resizable().aspectRatio(contentMode: .fill)
+                                    } else {
+                                        LFDesign.subtleFill.overlay {
+                                            Image(systemName: "music.note").foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                            } else {
+                                LFDesign.subtleFill.overlay {
+                                    Image(systemName: "music.note").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(width: 46, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(nextTrack.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(nextTrack.artist)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text(coordinator.isShuffleEnabled ? "隨機播放中，下一首將由音樂 App 即時決定。" : "目前沒有偵測到待播清單下一首。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lfCard()
     }
 }
 

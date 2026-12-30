@@ -9,11 +9,12 @@ struct SettingsAndPaywallView: View {
     var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.8"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.9"
     }()
 
     var body: some View {
-        NavigationStack {
+        @Bindable var coord = coordinator
+        return NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     settingsSection(title: "外觀") {
@@ -51,6 +52,43 @@ struct SettingsAndPaywallView: View {
                             settingsNavRow(title: "動態島＆鎖定畫面", icon: "capsule.inset.filled", iconBg: Color(red: 0.94, green: 0.25, blue: 0.46))
                         }
                         .buttonStyle(.plain)
+                    }
+
+                    // 顯示與小工具（從主頁移入）
+                    settingsSection(title: "顯示與小工具") {
+                        HStack(spacing: 13) {
+                            iconBadge(systemName: "square.grid.2x2.fill", color: Color(red: 0.20, green: 0.56, blue: 0.96))
+                            Text("桌面小工具")
+                                .font(.system(size: 16, weight: .regular))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                coordinator.refreshHomeWidget()
+                            } label: {
+                                Text("立即更新")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                            }
+                            .lfOfficialGlassButton(controlSize: .small)
+                        }
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 16)
+
+                        Divider()
+
+                        Toggle(isOn: $coord.showTranslation) {
+                            HStack(spacing: 13) {
+                                iconBadge(systemName: "character.book.closed.fill", color: LFDesign.accent)
+                                Text("自動繁中翻譯")
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundStyle(.primary)
+                            }
+                        }
+                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
+                        .padding(.vertical, 11)
+                        .padding(.horizontal, 16)
                     }
 
                     // 連結音樂 (matching Screenshot 2 blue checkmark rows + colored icons)
@@ -121,7 +159,7 @@ struct SettingsAndPaywallView: View {
                             SettingsInfoPage(
                                 title: "常見問題",
                                 items: [
-                                    ("桌面小工具沒有顯示歌詞？", "長按主畫面空白處 → 左上角「編輯／＋」→ 搜尋 AurisMUSIC 加入小工具。若歌詞未即時更新，可在主頁點「立即更新」。"),
+                                    ("桌面小工具沒有顯示歌詞？", "長按主畫面空白處 → 左上角「編輯／＋」→ 搜尋 AurisMUSIC 加入小工具。若歌詞未即時更新，可在設定頁「顯示與小工具」點「立即更新」。"),
                                     ("部分歌曲沒有中文翻譯？", "App 會優先匹配雙語翻譯，若歌曲較新或無翻譯資料，會自動呼叫繁中翻譯補齊。"),
                                     ("歌詞時間有一點點快或慢？", "可前往「一般設定 → 全域歌詞延遲」微調藍牙耳機或 CarPlay 延遲（毫秒）。"),
                                     ("為什麼星星不會同步到 Apple Music？", "Apple Music 寫入喜好項目需要付費開發者金鑰驗證，目前星星已改為橫向按鈕。")

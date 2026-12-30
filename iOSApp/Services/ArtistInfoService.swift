@@ -1,0 +1,342 @@
+import Foundation
+import SwiftUI
+
+struct ArtistReleaseItem: Identifiable, Sendable, Equatable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let artworkURL: URL?
+    let storeURL: URL?
+}
+
+struct ArtistProfileInfo: Sendable, Equatable {
+    let artistName: String
+    let featuredArtists: [String]
+    let portraitURL: URL?
+    let fanCount: Int?
+    let albumCount: Int?
+    let genre: String?
+    let bio: String?
+    let albumName: String?
+    let releaseYear: String?
+    let copyright: String?
+    let appleMusicURL: URL?
+    let wikiURL: URL?
+    let topReleases: [ArtistReleaseItem]
+
+    var formattedFans: String? {
+        guard let fanCount, fanCount > 0 else { return nil }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        let num = formatter.string(from: NSNumber(value: fanCount)) ?? "\(fanCount)"
+        return "\(num) 名追蹤聽眾"
+    }
+}
+
+/// Automatically detects and fetches real artist profile, portrait photo, biography,
+/// track credits, and top releases for the currently playing song using free public APIs
+/// (Deezer Artist API, iTunes Search API, and Wikipedia REST API).
+@MainActor
+@Observable
+final class ArtistInfoService {
+    static let shared = ArtistInfoService()
+
+    private(set) var currentInfo: ArtistProfileInfo?
+    private(set) var isLoading: Bool = false
+
+    private var cache: [String: ArtistProfileInfo] = [:]
+    private var activeKey: String?
+    private var fetchTask: Task<Void, Never>?
+
+    private init() {}
+
+    func update(artist rawArtist: String?, title rawTitle: String?, album rawAlbum: String?) {
+        let artist = (rawArtist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (rawTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let album = (rawAlbum ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !artist.isEmpty else {
+            activeKey = nil
+            fetchTask?.cancel()
+            currentInfo = nil
+            isLoading = false
+            return
+        }
+
+        let key = "\(artist.lowercased())|\(title.lowercased())"
+        if key == activeKey { return }
+        activeKey = key
+
+        if let cached = cache[key] {
+            fetchTask?.cancel()
+            currentInfo = cached
+            isLoading = false
+            return
+        }
+
+        fetchTask?.cancel()
+        isLoading = true
+
+        fetchTask = Task { [weak self] in
+            let info = await Self.fetchAll(rawArtist: artist, rawTitle: title, rawAlbum: album)
+            guard !Task.isCancelled else { return }
+            guard let self, self.activeKey == key else { return }
+            self.cache[key] = info
+            self.currentInfo = info
+            self.isLoading = false
+        }
+    }
+
+    // MARK: - Helpers
+    private static func splitArtists(_ raw: String) -> (primary: String, featured: [String]) {
+        let cleaned = raw
+            .replacingOccurrences(of: " feat. ", with: ",", options: .caseInsensitive)
+            .replacingOccurrences(of: " ft. ", with: ",", options: .caseInsensitive)
+            .replacingOccurrences(of: " featuring ", with: ",", options: .caseInsensitive)
+            .replacingOccurrences(of: " & ", with: ",")
+            .replacingOccurrences(of: "、", with: ",")
+            .replacingOccurrences(of: " / ", with: ",")
+        let parts = cleaned
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let first = parts.first else { return (raw, []) }
+        return (first, Array(parts.dropFirst()))
+    }
+
+    // MARK: - Parallel Public API Fetching
+    private static func fetchAll(rawArtist: String, rawTitle: String, rawAlbum: String) async -> ArtistProfileInfo {
+        let (primaryArtist, featured) = splitArtists(rawArtist)
+
+        async let deezerTask = fetchDeezerArtist(name: primaryArtist)
+        async let itunesTask = fetchITunesTrackAndReleases(artist: primaryArtist, title: rawTitle)
+        async let wikiTask = fetchWikipediaSummary(artist: primaryArtist)
+
+        let deezer = await deezerTask
+        let itunes = await itunesTask
+        let wiki = await wikiTask
+
+        let resolvedPortrait = deezer?.portraitURL ?? wiki?.imageURL ?? itunes?.artworkURL
+        let resolvedAlbum = itunes?.albumName ?? (rawAlbum.isEmpty ? nil : rawAlbum)
+        let resolvedBio: String? = {
+            if let bio = wiki?.extract, !bio.isEmpty {
+                return bio
+            }
+            var parts: [String] = []
+            if let genre = itunes?.genre { parts.append("主要曲風為 \(genre)") }
+            if let albums = deezer?.albumCount, albums > 0 { parts.append("已發行 \(albums) 張專輯與單曲作品") }
+            return parts.isEmpty ? nil : "\(primaryArtist) — " + parts.joined(separator: "，") + "。"
+        }()
+
+        return ArtistProfileInfo(
+            artistName: primaryArtist,
+            featuredArtists: featured,
+            portraitURL: resolvedPortrait,
+            fanCount: deezer?.fans,
+            albumCount: deezer?.albumCount,
+            genre: itunes?.genre,
+            bio: resolvedBio,
+            albumName: resolvedAlbum,
+            releaseYear: itunes?.releaseYear,
+            copyright: itunes?.copyright,
+            appleMusicURL: itunes?.artistURL,
+            wikiURL: wiki?.pageURL,
+            topReleases: itunes?.releases ?? []
+        )
+    }
+
+    // MARK: 1. Deezer Public Artist API (Portrait Photo + Fan Count)
+    private struct DeezerInfo: Sendable {
+        let portraitURL: URL?
+        let fans: Int?
+        let albumCount: Int?
+    }
+
+    private struct DeezerSearchResponse: Decodable {
+        struct Item: Decodable {
+            let name: String
+            let picture_xl: String?
+            let picture_big: String?
+            let nb_fan: Int?
+            let nb_album: Int?
+        }
+        let data: [Item]?
+    }
+
+    private static func fetchDeezerArtist(name: String) async -> DeezerInfo? {
+        var comps = URLComponents(string: "https://api.deezer.com/search/artist")
+        comps?.queryItems = [
+            URLQueryItem(name: "q", value: name),
+            URLQueryItem(name: "limit", value: "3")
+        ]
+        guard let url = comps?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 6
+        req.setValue("AurisMUSIC/2.0.9 (iOS)", forHTTPHeaderField: "User-Agent")
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(DeezerSearchResponse.self, from: data),
+              let items = decoded.data, !items.isEmpty else {
+            return nil
+        }
+
+        let target = name.lowercased()
+        let best = items.first(where: { $0.name.lowercased() == target }) ?? items[0]
+        let photoStr = best.picture_xl ?? best.picture_big
+        return DeezerInfo(
+            portraitURL: photoStr.flatMap(URL.init(string:)),
+            fans: best.nb_fan,
+            albumCount: best.nb_album
+        )
+    }
+
+    // MARK: 2. iTunes Search API (Track Credits, Release Date, Genre, Top Releases)
+    private struct ITunesInfo: Sendable {
+        let genre: String?
+        let albumName: String?
+        let releaseYear: String?
+        let copyright: String?
+        let artistURL: URL?
+        let artworkURL: URL?
+        let releases: [ArtistReleaseItem]
+    }
+
+    private struct ITunesSearchResponse: Decodable {
+        struct Item: Decodable {
+            let trackId: Int?
+            let trackName: String?
+            let artistName: String?
+            let collectionName: String?
+            let primaryGenreName: String?
+            let releaseDate: String?
+            let artworkUrl100: String?
+            let artistViewUrl: String?
+            let trackViewUrl: String?
+            let copyright: String?
+        }
+        let results: [Item]?
+    }
+
+    private static func fetchITunesTrackAndReleases(artist: String, title: String) async -> ITunesInfo? {
+        var comps = URLComponents(string: "https://itunes.apple.com/search")
+        comps?.queryItems = [
+            URLQueryItem(name: "term", value: title.isEmpty ? artist : "\(artist) \(title)"),
+            URLQueryItem(name: "entity", value: "song"),
+            URLQueryItem(name: "country", value: "TW"),
+            URLQueryItem(name: "limit", value: "8")
+        ]
+        guard let url = comps?.url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 6
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(ITunesSearchResponse.self, from: data),
+              let results = decoded.results, !results.isEmpty else {
+            return nil
+        }
+
+        let artistLower = artist.lowercased()
+        let titleLower = title.lowercased()
+        let matchingArtist = results.filter { ($0.artistName ?? "").lowercased().contains(artistLower) }
+        let pool = matchingArtist.isEmpty ? results : matchingArtist
+        let matchedTrack = pool.first(where: { ($0.trackName ?? "").lowercased().contains(titleLower) }) ?? pool[0]
+
+        let year: String? = matchedTrack.releaseDate.flatMap { raw in
+            raw.count >= 4 ? String(raw.prefix(4)) : nil
+        }
+
+        let highResArt: URL? = matchedTrack.artworkUrl100
+            .map { $0.replacingOccurrences(of: "100x100bb", with: "600x600bb") }
+            .flatMap(URL.init(string:))
+
+        // Build up to 3 distinct other tracks by the same artist
+        var seenTitles: Set<String> = [titleLower]
+        var releases: [ArtistReleaseItem] = []
+        for item in pool {
+            guard let tName = item.trackName, !tName.isEmpty else { continue }
+            let norm = tName.lowercased()
+            if seenTitles.contains(norm) { continue }
+            seenTitles.insert(norm)
+            let art = item.artworkUrl100
+                .map { $0.replacingOccurrences(of: "100x100bb", with: "300x300bb") }
+                .flatMap(URL.init(string:))
+            let yr = item.releaseDate.flatMap { $0.count >= 4 ? String($0.prefix(4)) : nil }
+            let sub = [item.collectionName, yr].compactMap { $0 }.joined(separator: " · ")
+            releases.append(ArtistReleaseItem(
+                id: "\(item.trackId ?? releases.count)-\(tName)",
+                title: tName,
+                subtitle: sub.isEmpty ? artist : sub,
+                artworkURL: art,
+                storeURL: item.trackViewUrl.flatMap(URL.init(string:))
+            ))
+            if releases.count >= 3 { break }
+        }
+
+        return ITunesInfo(
+            genre: matchedTrack.primaryGenreName,
+            albumName: matchedTrack.collectionName,
+            releaseYear: year,
+            copyright: matchedTrack.copyright,
+            artistURL: matchedTrack.artistViewUrl.flatMap(URL.init(string:)),
+            artworkURL: highResArt,
+            releases: releases
+        )
+    }
+
+    // MARK: 3. Wikipedia REST Summary API (Traditional Chinese first, English fallback)
+    private struct WikiInfo: Sendable {
+        let extract: String?
+        let imageURL: URL?
+        let pageURL: URL?
+    }
+
+    private struct WikiSummaryResponse: Decodable {
+        struct ImageObj: Decodable { let source: String? }
+        struct ContentURLs: Decodable {
+            struct Mobile: Decodable { let page: String? }
+            let mobile: Mobile?
+        }
+        let type: String?
+        let extract: String?
+        let originalimage: ImageObj?
+        let thumbnail: ImageObj?
+        let content_urls: ContentURLs?
+    }
+
+    private static func fetchWikipediaSummary(artist: String) async -> WikiInfo? {
+        if let zh = await queryWiki(lang: "zh", artist: artist) {
+            return zh
+        }
+        return await queryWiki(lang: "en", artist: artist)
+    }
+
+    private static func queryWiki(lang: String, artist: String) async -> WikiInfo? {
+        let slug = artist.replacingOccurrences(of: " ", with: "_")
+        guard let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://\(lang).wikipedia.org/api/rest_v1/page/summary/\(encoded)") else {
+            return nil
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 5
+        req.setValue("AurisMUSIC/2.0.9 (iOS)", forHTTPHeaderField: "User-Agent")
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(WikiSummaryResponse.self, from: data),
+              decoded.type != "disambiguation",
+              let extract = decoded.extract?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !extract.isEmpty else {
+            return nil
+        }
+
+        let imgStr = decoded.originalimage?.source ?? decoded.thumbnail?.source
+        let pageStr = decoded.content_urls?.mobile?.page
+        return WikiInfo(
+            extract: extract,
+            imageURL: imgStr.flatMap(URL.init(string:)),
+            pageURL: pageStr.flatMap(URL.init(string:))
+        )
+    }
+}
