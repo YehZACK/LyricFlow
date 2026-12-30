@@ -1410,8 +1410,11 @@ private struct BeautifulLyricRow: View {
     }
 
     private var targetOpacity: Double {
-        if isBrowsing || contrast == .increased {
-            return isActive ? 1.0 : 0.78
+        if contrast == .increased {
+            return isActive ? 1.0 : 0.58
+        }
+        if isBrowsing {
+            return isActive ? 1.0 : 0.38
         }
         if isActive { return 1.0 }
         if signedDistance < 0 {
@@ -2179,9 +2182,14 @@ struct AppleMusicMarqueeText: View {
                         let offsetX: CGFloat = phase < pauseDuration
                             ? 0
                             : -CGFloat(Self.marqueeProgress((phase - pauseDuration) / max(0.001, scrollDuration)) * distance)
-                        // Only fade the left edge while actually moving; keep it crisp when resting at start.
-                        let leftFadeProgress = min(1.0, max(0.0, Double(abs(offsetX) / 14.0)))
-                        let leftStop = 0.04 * leftFadeProgress
+                        // Fade the left edge smoothly at BOTH departure (0 -> 20pt) and deceleration arrival (distance-20pt -> distance),
+                        // so the gradient dissolves seamlessly *during* deceleration instead of snapping off after stopping.
+                        let distFromStart = Double(abs(offsetX))
+                        let distToEnd = max(0.0, distance - distFromStart)
+                        let edgeDist = min(distFromStart, distToEnd)
+                        let rawEdge = min(1.0, max(0.0, edgeDist / 24.0))
+                        let leftFadeProgress = rawEdge * rawEdge * (3.0 - 2.0 * rawEdge)
+                        let leftStop = 0.055 * leftFadeProgress
 
                         HStack(spacing: spacing) {
                             Text(text)
@@ -2202,7 +2210,7 @@ struct AppleMusicMarqueeText: View {
                             LinearGradient(
                                 stops: [
                                     .init(color: Color.black.opacity(1.0 - leftFadeProgress), location: 0.0),
-                                    .init(color: .black, location: leftStop),
+                                    .init(color: .black, location: max(0.001, leftStop)),
                                     .init(color: .black, location: 0.88),
                                     .init(color: .clear, location: 1.0)
                                 ],
