@@ -188,6 +188,10 @@ struct MainDashboardView: View {
     @State private var showSearchSheet = false
     @State private var showSettings = false
     @State private var showShareCard = false
+    @State private var networkTelemetry = NetworkTelemetryMonitor.shared
+    @State private var isDraggingTabBar = false
+    @State private var tabDragPositionX: CGFloat? = nil
+    @State private var hoveredDragTab: DashboardBottomTab? = nil
 
     private var pillAnimation: Animation? {
         reduceMotion ? .easeOut(duration: 0.14) : LFDesign.lumenEase
@@ -215,6 +219,7 @@ struct MainDashboardView: View {
             .onAppear {
                 coordinator.attachModelContext(modelContext)
                 coordinator.startMonitoring()
+                networkTelemetry.start()
                 if coordinator.openFullScreenOnLaunch && !didAutoOpenFullScreen {
                     didAutoOpenFullScreen = true
                     showFullScreen = true
@@ -277,6 +282,45 @@ struct MainDashboardView: View {
                 }
             }
             Spacer()
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                networkTelemetry.measureLatency()
+            } label: {
+                VStack(alignment: .trailing, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Image(systemName: networkTelemetry.connectionKind.iconName)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(networkTelemetry.connectionKind == .offline ? LFDesign.destructive : .primary.opacity(0.78))
+                        Text(networkTelemetry.connectionKind.rawValue)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.primary.opacity(0.86))
+                        if let ms = networkTelemetry.latencyMs {
+                            Text("·")
+                                .foregroundStyle(.secondary)
+                            Text("\(ms) ms")
+                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(networkTelemetry.latencyColor)
+                        } else if networkTelemetry.connectionKind != .offline {
+                            Text("…")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text("歌詞流量 \(networkTelemetry.formattedTraffic)")
+                        .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(LFDesign.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(LFDesign.hairline, lineWidth: 0.75)
+                )
+            }
+            .buttonStyle(LFPressScaleButtonStyle())
+            .accessibilityLabel("網路連線狀態與延遲，點擊重新測速")
         }
         .padding(.bottom, 4)
     }
@@ -511,16 +555,142 @@ struct MainDashboardView: View {
         .lfCard()
     }
 
-    // MARK: - Floating Bottom Apple Liquid Glass Capsule Bar (Lumen sliding .track + specular shadow)
+    // MARK: - Draggable Floating Apple Liquid Glass Capsule Bar
     private var floatingLiquidGlassBottomBar: some View {
         let isDark = colorScheme == .dark
-        return HStack(spacing: 4) {
-            ForEach(DashboardBottomTab.allCases) { tab in
-                bottomGlassTab(tab, isDark: isDark)
+        let tabs = DashboardBottomTab.allCases
+        let count = CGFloat(tabs.count)
+        let activeIndex = CGFloat(activeBottomTab.rawValue)
+
+        return GeometryReader { geo in
+            let insetH: CGFloat = 6
+            let insetV: CGFloat = 5
+            let innerWidth = max(1, geo.size.width - insetH * 2)
+            let tabWidth = innerWidth / count
+            let pillWidth = tabWidth
+            let pillHeight = max(1, geo.size.height - insetV * 2)
+
+            let rawCenterX = tabDragPositionX ?? (insetH + tabWidth * (activeIndex + 0.5))
+            let minCenter = insetH + tabWidth * 0.5
+            let maxCenter = insetH + innerWidth - tabWidth * 0.5
+            let clampedCenterX: CGFloat = {
+                if rawCenterX < minCenter {
+                    let over = minCenter - rawCenterX
+                    return minCenter - over * 0.18
+                } else if rawCenterX > maxCenter {
+                    let over = rawCenterX - maxCenter
+                    return maxCenter + over * 0.18
+                }
+                return rawCenterX
+            }()
+
+            ZStack(alignment: .leading) {
+                // Continuous draggable Liquid Glass sliding lens pill
+                Capsule()
+                    .fill(
+                        isDark
+                            ? Color.white.opacity(isDraggingTabBar ? 0.20 : 0.14)
+                            : Color.white.opacity(isDraggingTabBar ? 0.98 : 0.92)
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: isDark ? .white.opacity(isDraggingTabBar ? 0.52 : 0.32) : .white, location: 0.0),
+                                        .init(color: isDark ? .white.opacity(0.08) : .black.opacity(0.05), location: 1.0)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: isDraggingTabBar ? 1.1 : 0.8
+                            )
+                    )
+                    .shadow(
+                        color: LFDesign.shadowPrimary.opacity(isDark ? (isDraggingTabBar ? 0.42 : 0.30) : (isDraggingTabBar ? 0.14 : 0.08)),
+                        radius: isDraggingTabBar ? 10 : 6,
+                        x: 0,
+                        y: isDraggingTabBar ? 5 : 3
+                    )
+                    .frame(width: pillWidth, height: pillHeight)
+                    .scaleEffect(
+                        x: (!reduceMotion && isDraggingTabBar) ? 1.08 : 1.0,
+                        y: (!reduceMotion && isDraggingTabBar) ? 1.06 : 1.0
+                    )
+                    .position(x: clampedCenterX, y: geo.size.height / 2)
+                    .animation(
+                        reduceMotion
+                            ? .easeOut(duration: 0.12)
+                            : (isDraggingTabBar ? .interactiveSpring(response: 0.16, dampingFraction: 0.82) : .spring(response: 0.34, dampingFraction: 0.72)),
+                        value: clampedCenterX
+                    )
+                    .animation(
+                        reduceMotion ? .easeOut(duration: 0.1) : .spring(response: 0.24, dampingFraction: 0.68),
+                        value: isDraggingTabBar
+                    )
+
+                // Tab icons & labels (highlighted live as the glass pill glides beneath them)
+                HStack(spacing: 0) {
+                    ForEach(tabs) { tab in
+                        let isHighlighted = (hoveredDragTab ?? activeBottomTab) == tab
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 18, weight: isHighlighted ? .semibold : .medium))
+                                .scaleEffect(!reduceMotion && isHighlighted && isDraggingTabBar ? 1.08 : 1.0)
+                                .animation(.spring(response: 0.22, dampingFraction: 0.68), value: isHighlighted)
+                            Text(tab.title)
+                                .font(.system(size: 10.5, weight: isHighlighted ? .semibold : .medium))
+                        }
+                        .foregroundStyle(isHighlighted ? LFDesign.tabActiveTint : .primary)
+                        .frame(width: tabWidth, height: geo.size.height)
+                    }
+                }
+                .padding(.horizontal, insetH)
             }
+            .contentShape(Capsule())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        let x = value.location.x
+                        let clampedIndex = min(tabs.count - 1, max(0, Int(((x - insetH) / tabWidth).rounded(.down))))
+                        let targetTab = tabs[clampedIndex]
+                        if !isDraggingTabBar {
+                            isDraggingTabBar = true
+                        }
+                        tabDragPositionX = x
+                        if hoveredDragTab != targetTab {
+                            if hoveredDragTab != nil {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                            }
+                            hoveredDragTab = targetTab
+                        }
+                    }
+                    .onEnded { value in
+                        let x = value.location.x
+                        let clampedIndex = min(tabs.count - 1, max(0, Int(((x - insetH) / tabWidth).rounded(.down))))
+                        let finalTab = tabs[clampedIndex]
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.72)) {
+                            activeBottomTab = finalTab
+                            tabDragPositionX = nil
+                            hoveredDragTab = nil
+                            isDraggingTabBar = false
+                        }
+                        let delay: TimeInterval = (finalTab == .home || reduceMotion) ? 0.0 : 0.14
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                            switch finalTab {
+                            case .home:
+                                break
+                            case .share:
+                                showShareCard = true
+                            case .settings:
+                                showSettings = true
+                            }
+                        }
+                    }
+            )
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
+        .frame(height: 62)
         .lfLiquidGlass(in: Capsule())
         .overlay(
             Capsule()
@@ -550,72 +720,6 @@ struct MainDashboardView: View {
             x: 0,
             y: 2
         )
-    }
-
-    private func bottomGlassTab(_ tab: DashboardBottomTab, isDark: Bool) -> some View {
-        let isSelected = activeBottomTab == tab
-        return Button {
-            UISelectionFeedbackGenerator().selectionChanged()
-            withAnimation(pillAnimation) {
-                activeBottomTab = tab
-            }
-            let delay: TimeInterval = (tab == .home || reduceMotion) ? 0.0 : 0.12
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                switch tab {
-                case .home:
-                    break
-                case .share:
-                    showShareCard = true
-                case .settings:
-                    showSettings = true
-                }
-            }
-        } label: {
-            VStack(spacing: 3) {
-                if reduceMotion {
-                    Image(systemName: tab.icon)
-                        .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
-                } else {
-                    Image(systemName: tab.icon)
-                        .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
-                        .symbolEffect(.bounce, value: isSelected)
-                }
-                Text(tab.title)
-                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-            }
-            .foregroundStyle(isSelected ? LFDesign.tabActiveTint : .primary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.92))
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(
-                                    LinearGradient(
-                                        stops: [
-                                            .init(color: isDark ? .white.opacity(0.32) : .white, location: 0.0),
-                                            .init(color: isDark ? .white.opacity(0.06) : .black.opacity(0.05), location: 1.0)
-                                        ],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    ),
-                                    lineWidth: 0.8
-                                )
-                        )
-                        .shadow(
-                            color: LFDesign.shadowPrimary.opacity(isDark ? 0.30 : 0.08),
-                            radius: 6,
-                            x: 0,
-                            y: 3
-                        )
-                        .matchedGeometryEffect(id: "lumenActiveTabPill", in: bottomTabNamespace)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(LFPressScaleButtonStyle())
     }
 
     private func rowHeader(title: String) -> some View {

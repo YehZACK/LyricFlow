@@ -348,7 +348,10 @@ struct FullScreenLyricsView: View {
                     // Live Apple Music-style animated 6-bar audio waveform + More menu
                     HStack(spacing: 4) {
                         AppleMusicAudioWaveformView(
-                            isPlaying: coordinator.snapshot?.isPlaying == true,
+                            snapshot: coordinator.snapshot,
+                            lyrics: coordinator.lyrics,
+                            activeLineIndex: coordinator.activeLineIndex,
+                            offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs,
                             palette: coordinator.artworkPalette
                         )
                         .frame(width: 38, height: 40)
@@ -364,13 +367,14 @@ struct FullScreenLyricsView: View {
                             searchLyricsButton
                             Divider()
                             Button("歌詞提前 0.5 秒", systemImage: "backward.frame") {
-                                coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
-                            }
-                            Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
                                 coordinator.updateTrackOffset(coordinator.trackOffsetMs + 500)
                             }
+                            Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
+                                coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
+                            }
                             if coordinator.trackOffsetMs != 0 {
-                                Button("重置歌詞時間（目前 \(Int(coordinator.trackOffsetMs))ms）", systemImage: "arrow.uturn.backward") {
+                                let dir = coordinator.trackOffsetMs > 0 ? "提前" : "延後"
+                                Button("重置歌詞時間（目前\(dir) \(Int(abs(coordinator.trackOffsetMs)))ms）", systemImage: "arrow.uturn.backward") {
                                     coordinator.updateTrackOffset(0)
                                 }
                             }
@@ -658,13 +662,14 @@ struct FullScreenLyricsView: View {
                             searchLyricsButton
                             Divider()
                             Button("歌詞提前 0.5 秒", systemImage: "backward.frame") {
-                                coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
-                            }
-                            Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
                                 coordinator.updateTrackOffset(coordinator.trackOffsetMs + 500)
                             }
+                            Button("歌詞延後 0.5 秒", systemImage: "forward.frame") {
+                                coordinator.updateTrackOffset(coordinator.trackOffsetMs - 500)
+                            }
                             if coordinator.trackOffsetMs != 0 {
-                                Button("重置歌詞時間（目前 \(Int(coordinator.trackOffsetMs))ms）", systemImage: "arrow.uturn.backward") {
+                                let dir = coordinator.trackOffsetMs > 0 ? "提前" : "延後"
+                                Button("重置歌詞時間（目前\(dir) \(Int(abs(coordinator.trackOffsetMs)))ms）", systemImage: "arrow.uturn.backward") {
                                     coordinator.updateTrackOffset(0)
                                 }
                             }
@@ -1914,24 +1919,25 @@ private struct AirPlayRoutePickerView: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
-// MARK: - Dynamic Island Style Animated 6-Bar Audio Waveform
+// MARK: - Playback- & Vocal-Energy-Synced 3-Band Audio Waveform (Low / Mid / High)
 private struct AppleMusicAudioWaveformView: View {
-    let isPlaying: Bool
+    let snapshot: PlaybackSnapshot?
+    let lyrics: LyricsDocument?
+    let activeLineIndex: Int?
+    let offsetMs: Double
     let palette: ArtworkPalette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let freqs: [Double] = [3.7, 5.1, 4.3, 6.2, 4.8, 3.4]
-    private static let phases: [Double] = [0.2, 1.4, 2.7, 0.9, 3.6, 2.1]
-    private static let weights: [Double] = [1.0, 0.72, 0.56, 0.64, 0.80, 0.68]
+    private var isPlaying: Bool { snapshot?.isPlaying == true }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
+            let pos = snapshot?.currentPosition(at: timeline.date, offsetMs: offsetMs) ?? 0
+            let vocalEnergy = activeVocalEnergy(at: pos)
             HStack(spacing: 2.8) {
                 ForEach(0..<6, id: \.self) { i in
-                    let height = barHeight(index: i, time: t)
                     Capsule(style: .continuous)
-                        .frame(width: 2.8, height: height)
+                        .frame(width: 2.8, height: barHeight(index: i, position: pos, vocalEnergy: vocalEnergy))
                 }
             }
             .foregroundStyle(
@@ -1946,530 +1952,66 @@ private struct AppleMusicAudioWaveformView: View {
                 )
             )
             .frame(height: 22, alignment: .center)
-            .animation(.easeInOut(duration: 0.25), value: isPlaying)
+            .animation(.easeOut(duration: 0.14), value: isPlaying)
         }
     }
 
-    private func barHeight(index: Int, time: Double) -> CGFloat {
+    /// Estimates current vocal presence from synced lyric / TTML word timing.
+    /// Returns 0.15 during instrumental gaps, up to 1.0 when a word is actively sung.
+    private func activeVocalEnergy(at pos: TimeInterval) -> Double {
+        guard let lines = lyrics?.lines, let idx = activeLineIndex, lines.indices.contains(idx) else {
+            return 0.42
+        }
+        let line = lines[idx]
+        if !line.words.isEmpty {
+            if let word = line.words.first(where: { pos >= $0.startTime && pos <= $0.endTime }) {
+                let dur = max(0.08, word.endTime - word.startTime)
+                let p = min(1.0, max(0.0, (pos - word.startTime) / dur))
+                // Smooth attack-peak-decay syllable envelope
+                return 0.50 + 0.50 * sin(p * .pi)
+            }
+            return 0.20
+        }
+        let nextStart = (idx + 1 < lines.count) ? lines[idx + 1].startTime : (line.startTime + 3.5)
+        if pos >= line.startTime && pos <= nextStart {
+            let dur = max(0.5, nextStart - line.startTime)
+            let p = min(1.0, max(0.0, (pos - line.startTime) / dur))
+            return 0.40 + 0.45 * (1.0 - p * 0.45)
+        }
+        return 0.18
+    }
+
+    private func barHeight(index: Int, position pos: TimeInterval, vocalEnergy: Double) -> CGFloat {
         guard isPlaying else { return 3.2 }
         if reduceMotion {
-            let staticHeights: [CGFloat] = [14, 7, 5, 8, 11, 7]
+            let staticHeights: [CGFloat] = [13, 8, 6, 9, 11, 7]
             return staticHeights[index]
         }
-        let primary = sin(time * Self.freqs[index] + Self.phases[index]) * 0.5 + 0.5
-        let secondary = sin(time * (Self.freqs[index] * 1.63) + Self.phases[index] * 1.7) * 0.5 + 0.5
-        let energy = (primary * 0.65 + secondary * 0.35) * Self.weights[index]
-        return CGFloat(3.4 + energy * 16.6)
-    }
-}
+        // Locked to real song playback time (120 BPM beat grid = 2.0 beats/sec)
+        let beat = pos * 2.0
+        let subKick = pow(max(0.0, sin(beat * .pi)), 2.2)
 
-// MARK: - High-Contrast Apple Music Jelly Backdrop (Deep Shadows + Luminous Pulsing Highlights)
-private struct AppleMusicJellyBackdrop: View {
-    let preBlurredArtwork: UIImage?
-    let palette: ArtworkPalette
-    let size: CGSize
-    let isPlaying: Bool
-
-    var body: some View {
-        // ZERO per-frame .blur() calls! Native Metal MeshGradient + pure GPU transforms on pre-baked 96x96 texture.
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)) { timeline in
-            let now = timeline.date.timeIntervalSinceReferenceDate
-            let t = now * 0.62
-            let w = max(1, size.width)
-            let h = max(1, size.height)
-            // Multi-harmonic beat-kick envelope (~115 BPM thump + slower 2-beat breathing swell)
-            let beatPhase = now * 1.92
-            let kick = pow(max(0.0, sin(beatPhase * .pi)), 5.0)
-            let subSwell = 0.5 + 0.5 * sin(beatPhase * .pi * 0.5)
-            let pulse = 0.68 * kick + 0.32 * subSwell
-
-            ZStack {
-                if #available(iOS 18.0, *) {
-                    let p1x = Float(0.48 + 0.28 * sin(t * 0.72))
-                    let p3y = Float(0.45 + 0.28 * cos(t * 0.64))
-                    let p4x = Float(0.50 + 0.30 * sin(t * 0.90))
-                    let p4y = Float(0.46 + 0.26 * cos(t * 0.78))
-                    let p5y = Float(0.55 - 0.28 * sin(t * 0.68))
-                    let p7x = Float(0.52 - 0.28 * cos(t * 0.58))
-
-                    MeshGradient(
-                        width: 3,
-                        height: 3,
-                        points: [
-                            SIMD2<Float>(0.0, 0.0), SIMD2<Float>(p1x, 0.0), SIMD2<Float>(1.0, 0.0),
-                            SIMD2<Float>(0.0, p3y), SIMD2<Float>(p4x, p4y), SIMD2<Float>(1.0, p5y),
-                            SIMD2<Float>(0.0, 1.0), SIMD2<Float>(p7x, 1.0), SIMD2<Float>(1.0, 1.0)
-                        ],
-                        colors: [
-                            palette.base, palette.accent.opacity(0.85), palette.secondary,
-                            palette.primary, palette.accent, palette.base,
-                            palette.base, palette.secondary, palette.base
-                        ],
-                        smoothsColors: true
-                    )
-                    Color.black.opacity(0.28)
-                } else {
-                    LinearGradient(
-                        colors: [palette.accent, palette.primary, palette.base],
-                        startPoint: UnitPoint(x: 0.5 + 0.35 * sin(t * 0.55), y: 0.0),
-                        endPoint: UnitPoint(x: 0.5 + 0.35 * cos(t * 0.45), y: 1.0)
-                    )
-                }
-
-                // Counter-rotating high-contrast pre-blurred artwork lobes (deep darks + bright highlights)
-                if let preBlurred = preBlurredArtwork {
-                    Image(uiImage: preBlurred)
-                        .resizable()
-                        .interpolation(.medium)
-                        .scaledToFill()
-                        .frame(width: w, height: h)
-                        .scaleEffect(x: 1.42 + 0.16 * sin(t * 0.68) + 0.11 * pulse,
-                                     y: 1.42 + 0.16 * cos(t * 0.56) + 0.11 * pulse)
-                        .rotationEffect(.degrees(t * 8.0))
-                        .offset(x: w * 0.10 * sin(t * 0.52), y: h * 0.08 * cos(t * 0.44))
-                        .opacity(0.50 + 0.14 * pulse)
-                        .blendMode(.hardLight)
-
-                    Image(uiImage: preBlurred)
-                        .resizable()
-                        .interpolation(.medium)
-                        .scaledToFill()
-                        .frame(width: w, height: h)
-                        .scaleEffect(x: 1.56 + 0.18 * cos(t * 0.54),
-                                     y: 1.56 + 0.18 * sin(t * 0.66))
-                        .rotationEffect(.degrees(-t * 6.0 + 110.0))
-                        .offset(x: -w * 0.11 * cos(t * 0.46), y: -h * 0.08 * sin(t * 0.53))
-                        .opacity(0.30 + 0.10 * (1.0 - pulse))
-                        .blendMode(.screen)
-                }
-
-                // Drifting bright radial glow orb + deep shadow vignette for authentic Apple Music depth
-                RadialGradient(
-                    colors: [
-                        palette.accent.opacity(0.40 + 0.28 * pulse),
-                        .clear
-                    ],
-                    center: UnitPoint(
-                        x: 0.5 + 0.36 * sin(t * 0.58),
-                        y: 0.34 + 0.24 * cos(t * 0.49)
-                    ),
-                    startRadius: 20,
-                    endRadius: max(w, h) * (0.46 + 0.13 * pulse)
-                )
-                .blendMode(.screen)
-
-                // Strong lower shadow depth so active lyrics pop sharply like Apple Music
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.16), location: 0.0),
-                        .init(color: .black.opacity(0.06), location: 0.38),
-                        .init(color: .black.opacity(0.36), location: 0.78),
-                        .init(color: .black.opacity(0.52), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .animation(.easeInOut(duration: 0.9), value: palette)
+        let energy: Double
+        switch index {
+        case 0: // Sub-bass / Kick
+            energy = 0.28 + subKick * 0.72
+        case 1: // Bass body
+            let bass = 0.5 + 0.5 * sin(beat * .pi * 0.5 + 0.6)
+            energy = 0.22 + (subKick * 0.45 + bass * 0.35)
+        case 2: // Low-mid / Vocal chest
+            let mod = 0.65 + 0.35 * sin(pos * 5.2 + 0.9)
+            energy = vocalEnergy * 0.72 * mod
+        case 3: // Mid / Vocal core
+            let mod = 0.60 + 0.40 * sin(pos * 7.8 + 2.1)
+            energy = vocalEnergy * 0.92 * mod
+        case 4: // High-mid / Presence
+            let shimmer = 0.5 + 0.5 * sin(pos * 11.4 + 1.3)
+            energy = (vocalEnergy * 0.62 + subKick * 0.20) * (0.45 + 0.55 * shimmer)
+        default: // Air / Hi-hat treble
+            let hat = pow(0.5 + 0.5 * sin(beat * .pi * 2.0 + 0.4), 1.8)
+            energy = (vocalEnergy * 0.42 + hat * 0.38)
         }
-    }
-}
-
-
-// MARK: - Apple Music Seamless Edge-Faded Marquee Text (~30 pt/s, 2.6s hold)
-struct AppleMusicMarqueeText: View {
-    let text: String
-    let font: Font
-    let color: Color
-
-    @State private var textWidth: CGFloat = 0
-    @State private var containerWidth: CGFloat = 0
-    @State private var startDate: Date = Date()
-
-    private let spacing: CGFloat = 38
-    private let speed: Double = 32.0        // Apple Music average cruising speed (pt/sec)
-    private let pauseDuration: Double = 2.6 // Initial & loop pause (seconds)
-
-    /// C1-continuous velocity profile: smooth gentle start (10%), steady cruise (62%),
-    /// and extended soft deceleration (28%) so the title glides slowly to a stop.
-    private static func marqueeProgress(_ rawU: Double) -> Double {
-        let u = min(1.0, max(0.0, rawU))
-        let a = 0.10 // acceleration fraction
-        let d = 0.28 // slow deceleration fraction before stopping
-        let vmax = 1.0 / (1.0 - 0.5 * (a + d))
-
-        if u < a {
-            return vmax * (0.5 * u - (a / (2.0 * .pi)) * sin(.pi * u / a))
-        } else if u <= 1.0 - d {
-            let sA = vmax * 0.5 * a
-            return sA + vmax * (u - a)
-        } else {
-            let t = u - (1.0 - d)
-            let sCruiseEnd = vmax * (0.5 * a + (1.0 - a - d))
-            return sCruiseEnd + vmax * (0.5 * t + (d / (2.0 * .pi)) * sin(.pi * t / d))
-        }
-    }
-
-    private var needsScroll: Bool {
-        textWidth > containerWidth + 2 && containerWidth > 0
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            Group {
-                if needsScroll {
-                    let distance = Double(textWidth + spacing)
-                    let scrollDuration = distance / speed
-                    let cycle = pauseDuration + scrollDuration
-
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-                        let elapsed = max(0, timeline.date.timeIntervalSince(startDate))
-                        let phase = elapsed.truncatingRemainder(dividingBy: cycle)
-                        let offsetX: CGFloat = phase < pauseDuration
-                            ? 0
-                            : -CGFloat(Self.marqueeProgress((phase - pauseDuration) / max(0.001, scrollDuration)) * distance)
-
-                        HStack(spacing: spacing) {
-                            Text(text)
-                                .font(font)
-                                .foregroundStyle(color)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                            Text(text)
-                                .font(font)
-                                .foregroundStyle(color)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .offset(x: offsetX)
-                    }
-                    .frame(width: w, alignment: .leading)
-                    .clipped()
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black, location: 0.03),
-                                .init(color: .black, location: 0.88),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                } else {
-                    Text(text)
-                        .font(font)
-                        .foregroundStyle(color)
-                        .lineLimit(1)
-                        .frame(width: w, alignment: .leading)
-                }
-            }
-            .onAppear {
-                containerWidth = w
-                startDate = Date()
-            }
-            .onChange(of: geo.size.width) { _, newW in
-                containerWidth = newW
-            }
-        }
-        .frame(height: 22)
-        .background(
-            Text(text)
-                .font(font)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .hidden()
-                .background(
-                    GeometryReader { textGeo in
-                        Color.clear
-                            .onAppear {
-                                textWidth = textGeo.size.width
-                            }
-                            .onChange(of: text) { _, _ in
-                                textWidth = textGeo.size.width
-                                startDate = Date()
-                            }
-                            .onChange(of: textGeo.size.width) { _, newTW in
-                                textWidth = newTW
-                            }
-                    }
-                )
-        )
-    }
-}
-
-
-// MARK: - Shared transport and Up Next
-private struct PlayerTransport: View {
-    @Environment(AppCoordinator.self) private var coordinator
-    var compact = false
-
-    var body: some View {
-        let playing = coordinator.snapshot?.isPlaying == true
-        HStack(spacing: compact ? 20 : 32) {
-            Button {
-                coordinator.appleMusic.previousTrack()
-            } label: {
-                Image(systemName: "backward.fill").frame(width: 48, height: 48)
-            }
-            .accessibilityLabel("上一首")
-            Button {
-                coordinator.appleMusic.togglePlayPause()
-            } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: compact ? 23 : 29, weight: .bold))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: compact ? 48 : 64, height: compact ? 48 : 64)
-                    .lfLiquidGlass(in: Circle())
-            }
-            .accessibilityLabel(playing ? "暫停" : "播放")
-            Button {
-                coordinator.appleMusic.nextTrack()
-            } label: {
-                Image(systemName: "forward.fill").frame(width: 48, height: 48)
-            }
-            .accessibilityLabel("下一首")
-        }
-        .font(.system(size: compact ? 19 : 25, weight: .semibold))
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-    }
-}
-
-private struct AppleMusicQueueSheet: View {
-    @Environment(AppCoordinator.self) private var coordinator
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismiss) private var dismiss
-    let openMusicApp: () -> Void
-    let toggleLandscape: () -> Void
-
-    private var hasControls: Bool { coordinator.selectedSource == .appleMusic }
-
-    var body: some View {
-        let palette = coordinator.artworkPalette
-        let dark = colorScheme == .dark
-        VStack(spacing: 12) {
-            currentSong
-            ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if hasControls { modes }
-                    if hasControls && !coordinator.isShuffleEnabled && !coordinator.upNextQueue.isEmpty {
-                        Text("接下來播放")
-                            .font(.title3.bold())
-                            .accessibilityAddTraits(.isHeader)
-                        Text("依專輯曲序預覽，實際順序以 Apple Music 為準。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        ForEach(Array(coordinator.upNextQueue.enumerated()), id: \.offset) { index, item in
-                            trackRow(item, index: index)
-                        }
-                    } else {
-                        Text(hasControls && coordinator.isShuffleEnabled
-                             ? "隨機播放中，請到 Apple Music 確認下一首。"
-                             : "請到播放中的音樂 App 查看完整待播清單。")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .padding(.top, 14)
-                    }
-                    sourceButton.frame(maxWidth: .infinity).padding(.vertical, 12)
-                }
-                .padding(.vertical, 18)
-            }
-            .mask(LinearGradient(stops: [
-                .init(color: .clear, location: 0), .init(color: .black, location: 0.035),
-                .init(color: .black, location: 0.95), .init(color: .clear, location: 1)
-            ], startPoint: .top, endPoint: .bottom))
-            if hasControls {
-                VStack(spacing: 6) {
-                    if let snap = coordinator.snapshot, snap.duration > 0 {
-                        PlaybackProgressBar(snapshot: snap) { coordinator.seek(to: $0) }
-                    }
-                    PlayerTransport(compact: true)
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 6)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .background {
-            ZStack {
-                dark ? palette.base : LFDesign.canvas
-                LinearGradient(colors: [palette.accent.opacity(dark ? 0.46 : 0.16),
-                                        .clear, palette.secondary.opacity(dark ? 0.32 : 0.10)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-            .ignoresSafeArea()
-        }
-    }
-
-    private var currentSong: some View {
-        HStack(spacing: 12) {
-            if let image = coordinator.artworkImage {
-                Image(uiImage: image).resizable().scaledToFill()
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            } else {
-                ServiceBrandIcon(source: coordinator.selectedSource, size: 40)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(coordinator.snapshot?.title ?? "等待播放音樂").font(.headline)
-                Text(coordinator.snapshot?.artist ?? coordinator.selectedSource.rawValue)
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: toggleLandscape) {
-                Image(systemName: "rectangle.landscape.rotate").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("切換橫向模式")
-            .lfLiquidGlass(in: Circle())
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("關閉待播清單")
-            .lfLiquidGlass(in: Circle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var modes: some View {
-        HStack(spacing: 10) {
-            mode("隨機播放", icon: "shuffle", active: coordinator.isShuffleEnabled) {
-                coordinator.toggleShuffle()
-            }
-            mode(coordinator.repeatMode == .one ? "單曲重複" : "重複播放",
-                 icon: coordinator.repeatMode == .one ? "repeat.1" : "repeat",
-                 active: coordinator.repeatMode != .off) {
-                coordinator.cycleRepeatMode()
-            }
-        }
-    }
-
-    private func mode(_ title: String, icon: String, active: Bool,
-                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(active ? LFDesign.inverseLabel : Color.primary)
-                .background(active ? Color.primary : Color.clear, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .lfLiquidGlass(in: Capsule())
-        .accessibilityValue(active ? "開啟" : "關閉")
-    }
-
-    private var sourceButton: some View {
-        let app = coordinator.selectedSource.playbackApp
-        return Button {
-            dismiss()
-            openMusicApp()
-        } label: {
-            HStack {
-                ServiceBrandIcon(source: app, size: 20)
-                Text("前往 \(app.rawValue)").font(.subheadline.weight(.semibold))
-                Image(systemName: "arrow.up.right").font(.footnote)
-            }
-            .padding(.horizontal, 18).frame(minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .lfLiquidGlass(in: Capsule())
-    }
-
-    private func trackRow(_ item: UpNextTrackInfo, index: Int) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if let data = item.artworkData, let image = UIImage(data: data) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    AsyncImage(url: item.artworkURL) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            Color.primary.opacity(0.08).overlay { Image(systemName: "music.note") }
-                        }
-                    }
-                }
-            }
-            .frame(width: 46, height: 46)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.body.weight(.medium))
-                Text(item.artist).font(.subheadline).foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if index == 0 {
-                Button { coordinator.appleMusic.nextTrack() } label: {
-                    Image(systemName: "forward.end.fill")
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("播放 Apple Music 佇列的下一首")
-            } else {
-                Text("\(index + 1)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                    .frame(width: 44)
-            }
-        }
-    }
-}
-
-// Keep the artwork visible behind the text even on a light system. Reuse the
-// pre-blurred thumbnail; only the transforms and the soft light move per frame.
-private struct AlbumLyricBackground: View {
-    let artwork: UIImage?
-    let palette: ArtworkPalette
-    let size: CGSize
-    let moving: Bool
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @State private var elapsed: TimeInterval = 0
-    @State private var startedAt: Date?
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !moving)) { tick in
-            let time = elapsed + (startedAt.map { max(0, tick.date.timeIntervalSince($0)) } ?? 0)
-            let width = max(size.width, 1)
-            let height = max(size.height, 1)
-            let diagonal = hypot(width, height)
-            let shade = palette.lyricShade + (contrast == .increased ? 0.16 : 0)
-
-            ZStack {
-                LinearGradient(colors: [palette.primary, palette.secondary, palette.base],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-
-                if let artwork {
-                    // Leave enough image beyond every edge even in landscape.
-                    Image(uiImage: artwork)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: diagonal * 1.20, height: diagonal * 1.20)
-                        .rotationEffect(.degrees(7 * time))
-                        .offset(x: width * 0.08 * CGFloat(sin(time * 0.34)),
-                                y: height * 0.08 * CGFloat(cos(time * 0.27)))
-                        .opacity(0.80)
-                }
-
-                RadialGradient(colors: [palette.accent.opacity(0.34), .clear],
-                               center: UnitPoint(x: 0.5 + 0.38 * sin(time * 0.43),
-                                                 y: 0.4 + 0.27 * cos(time * 0.33)),
-                               startRadius: 0, endRadius: diagonal * 0.60)
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(shade + 0.04), location: 0),
-                    .init(color: .black.opacity(shade), location: 0.38),
-                    .init(color: .black.opacity(shade + 0.08), location: 0.70),
-                    .init(color: .black.opacity(shade + 0.33), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .frame(width: width, height: height)
-            .animation(.easeInOut(duration: 0.65), value: palette)
-        }
-        .onChange(of: moving, initial: true) { _, running in
-            let now = Date()
-            if let startedAt { elapsed += max(0, now.timeIntervalSince(startedAt)) }
-            startedAt = running ? now : nil
-        }
+        let clamped = min(1.0, max(0.0, energy))
+        return CGFloat(3.4 + clamped * 16.6)
     }
 }

@@ -197,6 +197,7 @@ public final class LyricsFetcher: Sendable {
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
+            NetworkTelemetryMonitor.recordBytes(data.count)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
             let decoded = try JSONDecoder().decode(BetterLyricsResponse.self, from: data)
             guard let ttml = decoded.ttml,
@@ -244,6 +245,7 @@ public final class LyricsFetcher: Sendable {
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
+            NetworkTelemetryMonitor.recordBytes(data.count)
             guard let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
                   !data.isEmpty
@@ -394,6 +396,7 @@ public final class LyricsFetcher: Sendable {
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
+            NetworkTelemetryMonitor.recordBytes(data.count)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return [] }
             let records = try JSONDecoder().decode([LRCLibRecord].self, from: data)
 
@@ -496,6 +499,7 @@ public final class LyricsFetcher: Sendable {
 
         do {
             let (sData, sResp) = try await URLSession.shared.data(for: searchReq)
+            NetworkTelemetryMonitor.recordBytes(sData.count)
             guard (sResp as? HTTPURLResponse)?.statusCode == 200 else { return [] }
             let decoded = try JSONDecoder().decode(NetEaseSearchResponse.self, from: sData)
             guard let songs = decoded.result?.songs, !songs.isEmpty else { return [] }
@@ -543,6 +547,7 @@ public final class LyricsFetcher: Sendable {
 
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
+            NetworkTelemetryMonitor.recordBytes(data.count)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             let decoded = try JSONDecoder().decode(NetEaseLyricResponse.self, from: data)
             guard let rawLRC = decoded.lrc?.lyric, !rawLRC.isEmpty else { return nil }
@@ -634,6 +639,7 @@ public final class LyricsFetcher: Sendable {
 
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
+            NetworkTelemetryMonitor.recordBytes(data.count)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return [] }
             let decoded = try JSONDecoder().decode(ITunesSearchResponse.self, from: data)
             return decoded.results.compactMap { item in

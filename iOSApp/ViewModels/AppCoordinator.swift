@@ -441,7 +441,12 @@ public final class AppCoordinator {
     public var effectiveGlobalAndRouteOffsetMs: Double {
         let isCarPlay = currentRoute.displayName.localizedCaseInsensitiveContains("carplay")
         let routeMs = (isCarPlay && separateCarPlayOffset) ? carPlayOffsetMs : currentRoute.offsetMilliseconds
-        return globalOffsetMs + routeMs
+        // Automatically compensate iOS hardware/Bluetooth output latency (e.g. AirPods ~150-250ms)
+        // only when no explicit route offset is already set, preventing lyrics from running early.
+        let hardwareLatencyMs = routeMs == 0
+            ? min(400, max(0, AVAudioSession.sharedInstance().outputLatency * 1000.0))
+            : 0
+        return globalOffsetMs + routeMs - hardwareLatencyMs
     }
 
     public func clearLyricsCache() -> Int {
