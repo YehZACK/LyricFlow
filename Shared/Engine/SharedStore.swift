@@ -3,7 +3,7 @@ import Foundation
 import WidgetKit
 #endif
 
-/// Bridges playback state and lyrics between Main App and WidgetKit / ActivityKit Extensions.
+/// Bridges playback state and lyrics between Main App and WidgetKit Extensions.
 public enum SharedStore {
     public static let appGroupID = "group.com.yehzack.lyricsflowz"
 

@@ -395,12 +395,14 @@ struct FullScreenLyricsView: View {
                                 }
                             }
                             Divider()
-                            Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    coordinator.showTranslation.toggle()
+                            if coordinator.canTranslate {
+                                Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        coordinator.showTranslation.toggle()
+                                    }
                                 }
+                                Divider()
                             }
-                            Divider()
                             Button("小字") { baseFontSize = 23 }
                             Button("標準") { baseFontSize = 28 }
                             Button("大字") { baseFontSize = 33 }
@@ -575,8 +577,10 @@ struct FullScreenLyricsView: View {
                 Menu {
                     savedCopyMenu
                     searchLyricsButton
-                    Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
-                        coordinator.showTranslation.toggle()
+                    if coordinator.canTranslate {
+                        Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
+                            coordinator.showTranslation.toggle()
+                        }
                     }
                     Button("切換橫向模式", systemImage: "rectangle.landscape.rotate") {
                         toggleOrientation(currentlyLandscape: false)
@@ -756,31 +760,33 @@ struct FullScreenLyricsView: View {
                             }
 
                             HStack(spacing: 16) {
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                                        coord.showTranslation.toggle()
-                                    }
-                                    resetControlsAutoHideTimer()
-                                } label: {
-                                    Group {
-                                        if #available(iOS 17.4, *) {
-                                            Image(systemName: "translate")
-                                                .font(.system(size: 16, weight: .semibold))
-                                        } else {
-                                            Image(systemName: coord.showTranslation ? "captions.bubble.fill" : "captions.bubble")
-                                                .font(.system(size: 16, weight: .semibold))
+                                if coordinator.canTranslate {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                                            coord.showTranslation.toggle()
                                         }
+                                        resetControlsAutoHideTimer()
+                                    } label: {
+                                        Group {
+                                            if #available(iOS 17.4, *) {
+                                                Image(systemName: "translate")
+                                                    .font(.system(size: 16, weight: .semibold))
+                                            } else {
+                                                Image(systemName: coord.showTranslation ? "captions.bubble.fill" : "captions.bubble")
+                                                    .font(.system(size: 16, weight: .semibold))
+                                            }
+                                        }
+                                        .foregroundStyle(coord.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.92))
+                                        .frame(width: 40, height: 40)
+                                        .background(
+                                            Circle()
+                                                .fill(coord.showTranslation ? Color.white.opacity(0.92) : Color.white.opacity(0.16))
+                                        )
+                                        .contentShape(Circle())
                                     }
-                                    .foregroundStyle(coord.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.92))
-                                    .frame(width: 40, height: 40)
-                                    .background(
-                                        Circle()
-                                            .fill(coord.showTranslation ? Color.white.opacity(0.92) : Color.white.opacity(0.16))
-                                    )
-                                    .contentShape(Circle())
+                                    .buttonStyle(AppleMusicCircleButtonStyle())
                                 }
-                                .buttonStyle(AppleMusicCircleButtonStyle())
 
                                 Spacer(minLength: 4)
 
@@ -937,7 +943,7 @@ struct FullScreenLyricsView: View {
                                     snapshot: coordinator.snapshot,
                                     offsetMs: totalOffsetMs,
                                     baseFontSize: baseFontSize,
-                                    showTranslation: coordinator.showTranslation,
+                                    showTranslation: coordinator.showTranslation && !coordinator.isChineseSong,
                                     isBrowsing: isUserScrollingLyrics,
                                     disableWordByWord: coordinator.disableWordByWord,
                                     convertToTraditional: coordinator.convertSimplifiedToTraditional
@@ -1188,34 +1194,36 @@ struct FullScreenLyricsView: View {
     private var lyricsQuickActionsRow: some View {
         LFGlassContainer(spacing: 12) {
             HStack {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                        coordinator.showTranslation.toggle()
-                    }
-                    resetControlsAutoHideTimer()
-                } label: {
-                    Group {
-                        if #available(iOS 17.4, *) {
-                            Image(systemName: "translate")
-                                .font(.system(size: 18, weight: .semibold))
-                        } else {
-                            Image(systemName: coordinator.showTranslation ? "captions.bubble.fill" : "captions.bubble")
-                                .font(.system(size: 18, weight: .semibold))
+                if coordinator.canTranslate {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                            coordinator.showTranslation.toggle()
                         }
-                    }
-                    .foregroundStyle(coordinator.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.94))
-                    .frame(width: 42, height: 42)
-                    .background {
-                        if coordinator.showTranslation {
-                            Circle().fill(Color.white.opacity(0.92))
+                        resetControlsAutoHideTimer()
+                    } label: {
+                        Group {
+                            if #available(iOS 17.4, *) {
+                                Image(systemName: "translate")
+                                    .font(.system(size: 18, weight: .semibold))
+                            } else {
+                                Image(systemName: coordinator.showTranslation ? "captions.bubble.fill" : "captions.bubble")
+                                    .font(.system(size: 18, weight: .semibold))
+                            }
                         }
+                        .foregroundStyle(coordinator.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.94))
+                        .frame(width: 42, height: 42)
+                        .background {
+                            if coordinator.showTranslation {
+                                Circle().fill(Color.white.opacity(0.92))
+                            }
+                        }
+                        .contentShape(Circle())
+                        .lfLiquidGlass(in: Circle())
                     }
-                    .contentShape(Circle())
-                    .lfLiquidGlass(in: Circle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯")
 
                 Spacer()
 

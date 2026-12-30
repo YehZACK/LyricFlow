@@ -1,6 +1,6 @@
 # AurisMUSIC
 
-**v2.0.20（Build 28）** · iPhone 同步歌詞、繁中翻譯與即時動態。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.21（Build 29）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
 
 ## 首頁與收音機
 
@@ -22,7 +22,6 @@
 - 使用 Spotify Premium 且有作用中的可控裝置時，點歌詞和拖動時間軸會送出跳轉，播放器回報後才更新位置。無法跳轉時有提示。識歌模式仍只能校正本機歌詞。
 - Apple Music 的「目錄支援」代表該曲目 ID 的目錄資訊，實際串流音質取決於系統播放端。沒有可靠資料就不顯示。音訊波形為視覺動畫。
 - 主頁保留復古收音機與藝人卡。點收音機歌詞視窗進入播放器。網路數字是服務延遲與部分回應資料量。藝人資訊來自 iTunes、Deezer 和 Wikipedia，歌名與藝人名稱可能用於線上查詢。
-- 鎖定畫面在 iOS 26 使用獨立玻璃背景。若歌詞顯示不清，在「設定 → 鎖定畫面歌詞」打開「鎖定畫面相容模式」。舊版系統使用半透明材質，開啟降低透明度時改用深色實底。
 
 ## 自動選擇封面版型
 
@@ -66,29 +65,23 @@ xcrun swiftc -parse-as-library Shared/Models/LyricModels.swift Shared/Engine/Lyr
 
 在「設定 → 外觀」選擇「跟隨系統」、「淺色」或「深色」。第一次使用會跟隨 iPhone 的外觀，之後會記住你的選擇。首頁與設定一起切換，專輯封面保留原色。
 
-## 鎖定畫面歌詞
-
-在「設定 → 鎖定畫面歌詞」啟用。升級沿用舊有的即時動態開關，首次安裝預設關閉。每次只顯示當前一句與可選翻譯，原文與譯文各最多兩行，無翻譯時原文最多三行。換句時整組上滑，減少動態效果時改為淡入淡出，卡片高度固定 134 pt。較長內容會先縮小字級，仍放不下時截短。這不限制 iOS 對整份通知列表的重新排列。
-
-已移除動態島歌詞、跑馬燈及相關控制。為保留鎖屏即時動態，WidgetKit 要求提供 Dynamic Island 配置，現有四個區域均無內容並使用零邊距。iOS 決定是否保留系統輪廓或顯示其他活動，包括個人熱點或系統播放器。不要為移除動態島而停用鎖定畫面歌詞。
-
-鎖定畫面在 Xcode 26 配合 iOS 26 時使用 Liquid Glass，較早版本使用半透明材質。兩個畫面共用 ActivityKit 狀態。App 在可執行時以播放時間校正歌詞。切入背景後僅向系統請求一次有限的執行時間，依資料大小暫存下一句及最多 24 句後續歌詞。iOS 只提供一次過期時間，暫存資料只能在重繪時計算進度，無法排程逐句喚醒。若畫面停住，輕點歌詞卡可要求 App 重新同步。Apple Music 會重新讀取播放位置，其他來源使用最近一次同步的播放時間。若 App 已被終止或系統限制執行，請重新開啟 App。鎖屏動畫由 iOS 決定是否播放。目前沒有部署 APNs 歌詞推送。
-
 ## 主要功能
+
+- 中文歌只顯示原文，略過自動翻譯與內建譯文。保留桌面小工具，已移除鎖定畫面歌詞及即時動態。
 
 - 直向歌詞右上角以 15 根音柱由左至右顯示低、中、高頻，每組五根。音波不會啟動麥克風。系統音樂庫允許讀取的本機無保護音檔透過 FFT 分析（35–250 Hz、250–2000 Hz、2–15 kHz）。串流、受保護曲目與其他無法讀取的音源採用播放進度和歌詞時間模擬，並非實測頻譜。
 
 - 支援 **Apple Music**、**Spotify** 連線播放，以及 **ShazamKit** 環境識歌模式（辨識到曲目後會自動關閉麥克風，歌快結束前再喚醒）。
 - 歌詞來源整合 Better Lyrics TTML、**LRCLIB** 與網易雲音樂，並依歌曲長度自動過濾時間軸誤差；若抓不準，也能在全螢幕提詞機的選單裡直接微調單曲的提前 / 延後時間。
 - 全螢幕提詞機採動態封面光暈背景與 Liquid Glass 介面，支援雙語繁中翻譯、橫向分割畫面、間奏三點過場動畫，以及歌名緩停跑馬燈。
-- 提供桌面小工具、鎖定畫面歌詞與實驗性的 macOS 懸浮條目標。
+- 提供桌面小工具與實驗性的 macOS 懸浮條目標。
 
 ## 驗收與建置
 
-離線檢查收音機配色、鎖屏卡片尺寸、Spotify 時間換算與授權端點範圍，無需登入。
+離線檢查收音機配色、Spotify 時間換算與授權端點範圍，無需登入。
 
 ```sh
-swiftc iOSApp/Services/RadioPalette.swift Shared/Engine/LockLyricLayout.swift Tests/RadioAndLockChecks.swift -o /tmp/AurisMUSIC-VisualChecks
+swiftc iOSApp/Services/RadioPalette.swift Tests/RadioAndLockChecks.swift -o /tmp/AurisMUSIC-VisualChecks
 /tmp/AurisMUSIC-VisualChecks
 swiftc iOSApp/Services/SpotifyPlaybackPolicy.swift Tests/SpotifyPlaybackChecks.swift -o /tmp/AurisMUSIC-SpotifyChecks
 /tmp/AurisMUSIC-SpotifyChecks
@@ -98,7 +91,7 @@ swiftc iOSApp/Services/SpotifyPlaybackPolicy.swift Tests/SpotifyPlaybackChecks.s
 
 1. Spotify 重新授權、結束再開、暫停跳轉、連續拖曳、網路中斷、切換來源和解除綁定。確認第三方歌詞請求不含授權標頭。
 2. 選自動時用米色留邊方圖與滿版人物方圖比對，再強制兩種模式。反覆切封面、歌詞、橫向及暫停。檢查標題、單一封面與固定控制列。
-3. 用淺深桌布測試鎖屏、相容模式及降低透明度。連續播放短句、長句及缺譯文歌曲，觀察高度與主句位置。鎖屏 90 秒後返回前景驗證校時。
+3. 測試中文、外語曲目交替播放，確認中文歌無翻譯按鈕，外語歌沿用原設定。
 4. Apple Music 切換目錄歌曲、本機歌曲與無連線狀態，不應沿用上一首的音質標籤。
 
 

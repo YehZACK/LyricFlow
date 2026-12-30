@@ -8,7 +8,7 @@ public final class LyricTranslator: Sendable {
     public init() {}
 
     public func needsTranslation(_ document: LyricsDocument) -> Bool {
-        guard !document.lines.isEmpty, !document.isInstrumental else { return false }
+        guard !document.isChineseSong, !document.lines.isEmpty, !document.isInstrumental else { return false }
         let nonEmptyLines = document.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !nonEmptyLines.isEmpty else { return false }
         let existingTranslations = nonEmptyLines.filter {
@@ -20,24 +20,11 @@ public final class LyricTranslator: Sendable {
             return false
         }
 
-        let sample = document.lines.prefix(12).map(\.text).joined()
-        guard !sample.isEmpty else { return false }
-        // Japanese Kana or Korean Hangul always need Traditional Chinese translation even when mixed with Kanji.
-        let hasKanaOrHangul = sample.unicodeScalars.contains { scalar in
-            (0x3040...0x30FF).contains(scalar.value) ||
-            (0xAC00...0xD7AF).contains(scalar.value) ||
-            (0x1100...0x11FF).contains(scalar.value)
-        }
-        if hasKanaOrHangul { return true }
-        let cjkCount = sample.unicodeScalars.filter { scalar in
-            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
-        }.count
-        let ratio = Double(cjkCount) / Double(sample.unicodeScalars.count)
-        return ratio < 0.35
+        return true
     }
 
     public func translateToTraditionalChinese(_ document: LyricsDocument) async -> LyricsDocument {
-        guard needsTranslation(document) else { return document }
+        guard needsTranslation(document) else { return document.originalIfChinese }
         var updated = document
 
         // Tier 1: Try human-proofread bilingual lyrics (NetEase tlyric) — natural phrasing like 靈動歌詞

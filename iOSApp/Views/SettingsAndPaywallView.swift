@@ -9,7 +9,7 @@ struct SettingsAndPaywallView: View {
     var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.20"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.21"
     }()
 
     var body: some View {
@@ -49,16 +49,6 @@ struct SettingsAndPaywallView: View {
                             settingsNavRow(title: "一般設定", icon: "gearshape.fill", iconBg: Color(white: 0.40))
                         }
                         .buttonStyle(.plain)
-
-                        Divider()
-
-                        NavigationLink {
-                            LockLyricsSettingsView()
-                                .environment(coordinator)
-                        } label: {
-                            settingsNavRow(title: "鎖定畫面歌詞", icon: "lock.fill", iconBg: Color(red: 0.94, green: 0.25, blue: 0.46))
-                        }
-                        .buttonStyle(.plain)
                     }
 
                     // 顯示與小工具（從主頁移入）
@@ -88,7 +78,7 @@ struct SettingsAndPaywallView: View {
                         Toggle(isOn: $coord.showTranslation) {
                             HStack(spacing: 13) {
                                 iconBadge(systemName: "character.book.closed.fill", color: LFDesign.accent)
-                                Text("自動繁中翻譯")
+                                Text("外語歌詞自動翻譯成繁中")
                                     .font(.system(size: 16, weight: .regular))
                                     .foregroundStyle(.primary)
                             }
@@ -167,7 +157,7 @@ struct SettingsAndPaywallView: View {
                                 title: "常見問題",
                                 items: [
                                     ("桌面小工具沒有顯示歌詞？", "長按主畫面空白處 → 左上角「編輯／＋」→ 搜尋 AurisMUSIC 加入小工具。若歌詞未即時更新，可在設定頁「顯示與小工具」點「立即更新」。"),
-                                    ("部分歌曲沒有中文翻譯？", "App 會優先匹配雙語翻譯，若歌曲較新或無翻譯資料，會自動呼叫繁中翻譯補齊。"),
+                                    ("部分歌曲沒有中文翻譯？", "中文歌只顯示原文。外語歌會優先匹配雙語翻譯，若歌曲較新或無翻譯資料，會自動呼叫繁中翻譯補齊。"),
                                     ("歌詞時間有一點點快或慢？", "可前往「一般設定 → 全域歌詞延遲」微調藍牙耳機或 CarPlay 延遲（毫秒）。"),
                                     ("為什麼星星不會同步到 Apple Music？", "Apple Music 寫入喜好項目需要付費開發者金鑰驗證，目前星星已改為橫向按鈕。")
                                 ]
@@ -631,141 +621,5 @@ private struct SpotifyConnectView: View {
         .onAppear {
             clientIDInput = coordinator.spotify.clientID
         }
-    }
-}
-
-private struct LockLyricsSettingsView: View {
-    @Environment(AppCoordinator.self) private var coordinator
-
-    var body: some View {
-        @Bindable var coord = coordinator
-        let accent: Color = coordinator.lockUseArtworkColor ? coordinator.artworkPalette.accent : Color(red: 0.94, green: 0.25, blue: 0.46)
-        let index = coordinator.activeLineIndex ?? -1
-        let lines = coordinator.lyrics?.lines ?? []
-        let line = lines.indices.contains(index) ? lines[index] : nil
-        let text = line?.text ?? "跟著音樂，讓每一句歌詞輕輕滑過"
-        let translated = coordinator.lockScreenShowTranslation
-
-        return ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
-                LockLyricCard(
-                    lineIndex: index,
-                    current: text,
-                    translation: translated ? line?.translatedText : nil,
-                    fontSize: LockLyricLayout.fontSize(coordinator.lockFontSize),
-                    tint: coordinator.lockUseArtworkColor ? accent : nil,
-                    compatibilityGlass: coordinator.lockGlassCompatibility
-                )
-                .background(
-                    LinearGradient(colors: [accent.opacity(0.38), Color.black.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-                )
-                .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-
-                // Master Toggle
-                VStack(spacing: 0) {
-                    Toggle(isOn: Binding(
-                        get: { coordinator.liveActivityEnabled },
-                        set: { coordinator.toggleLiveActivity($0) }
-                    )) {
-                        Text("啟用鎖定畫面歌詞")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                    }
-                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-
-                    Divider()
-
-                    Toggle(isOn: $coord.lockScreenShowTranslation) {
-                        Text("顯示翻譯 (如有)")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                    }
-                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-
-                    Divider()
-
-                    #if compiler(>=6.2)
-                    if #available(iOS 26.0, *) {
-                        Toggle(isOn: $coord.lockGlassCompatibility) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("鎖定畫面相容模式")
-                                Text("若歌詞空白或難以閱讀，改用半透明材質。")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
-                        Divider()
-                    }
-                    #endif
-
-                    HStack {
-                        Text("自動關閉")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Picker("", selection: $coord.liveActivityAutoCloseSeconds) {
-                            Text("不自動關閉").tag(0)
-                            Text("60 秒後").tag(60)
-                            Text("3 分鐘後").tag(180)
-                            Text("5 分鐘後").tag(300)
-                        }
-                        .pickerStyle(.menu)
-                        .tint(LFDesign.tabActiveTint)
-                    }
-                    .padding(.vertical, 9)
-                    .padding(.horizontal, 16)
-                }
-                .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-
-                VStack(spacing: 0) {
-                    HStack {
-                        Text("主歌詞字級")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Picker("", selection: $coord.lockFontSize) {
-                            Text("小").tag("small")
-                            Text("標準").tag("standard")
-                            Text("大").tag("large")
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 170)
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-
-                    Divider()
-
-                    Toggle(isOn: $coord.lockUseArtworkColor) {
-                        Text("背景使用封面顏色")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                    }
-                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-                }
-                .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-
-                Text("每次顯示一句，換句時向上滑動。若 iOS 暫停背景更新，可輕點鎖定畫面的歌詞卡重新同步。系統可能限制動畫或保留動態島空間。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 12)
-            .padding(.bottom, 32)
-        }
-        .background(LFDesign.canvas.ignoresSafeArea())
-        .navigationTitle("鎖定畫面歌詞")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(LFDesign.canvas, for: .navigationBar)
     }
 }

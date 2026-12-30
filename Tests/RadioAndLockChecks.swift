@@ -20,12 +20,5 @@ enum RadioAndLockChecks {
             }
         }
         print("Radio contrast samples:", count)
-        precondition(LockLyricLayout.height == 134)
-        precondition(LockLyricLayout.singleLine(nil).isEmpty)
-        precondition(LockLyricLayout.singleLine("測試\n第二行") == "測試 第二行")
-        for mode in ["small", "standard", "large"] {
-            precondition(2.5 * LockLyricLayout.fontSize(mode) <= LockLyricLayout.current)
-        }
-        print("Fixed lyric layout checks passed")
     }
 }

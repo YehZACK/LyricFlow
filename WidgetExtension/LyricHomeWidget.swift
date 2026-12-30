@@ -38,7 +38,7 @@ struct LyricTimelineProvider: TimelineProvider {
            !doc.lines.isEmpty {
             let now = Date()
             let offsetMs = SharedStore.loadTotalOffsetMs()
-            let showTrans = SharedStore.loadShowTranslation()
+            let showTrans = !doc.isChineseSong && SharedStore.loadShowTranslation()
             let idx = SyncClockEngine().activeLineIndex(in: doc, snapshot: snapshot, trackOffsetMs: offsetMs, at: now) ?? 0
             let line = doc.lines[idx]
             completion(LyricTimelineEntry(
@@ -70,7 +70,7 @@ struct LyricTimelineProvider: TimelineProvider {
         }
 
         let offsetMs = SharedStore.loadTotalOffsetMs()
-        let showTrans = SharedStore.loadShowTranslation()
+        let showTrans = !doc.isChineseSong && SharedStore.loadShowTranslation()
         let currentPos = snapshot.currentPosition(at: now, offsetMs: offsetMs)
 
         if !snapshot.isPlaying {
@@ -135,8 +135,6 @@ struct LyricHomeWidgetView: View {
     var body: some View {
         Group {
             switch family {
-            case .accessoryRectangular:
-                lockScreenView
             case .systemSmall:
                 smallView
             case .systemLarge:
@@ -148,7 +146,7 @@ struct LyricHomeWidgetView: View {
         .containerBackground(for: .widget) {
             ZStack {
                 Color(red: 0.08, green: 0.08, blue: 0.095)
-                if let ui = artworkUIImage, family != .accessoryRectangular {
+                if let ui = artworkUIImage {
                     Image(uiImage: ui)
                         .resizable()
                         .scaledToFill()
@@ -158,26 +156,6 @@ struct LyricHomeWidgetView: View {
                 }
             }
         }
-    }
-
-    private var lockScreenView: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(entry.currentLine)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-            if let trans = entry.translatedLine, !trans.isEmpty {
-                Text(trans)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            } else if let next = entry.nextLine {
-                Text(next)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var smallView: some View {
@@ -351,6 +329,6 @@ struct LyricHomeWidget: Widget {
         }
         .configurationDisplayName("AurisMUSIC 小工具")
         .description("在桌面即時顯示專輯封面、雙語同步歌詞與下一句預覽。")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
