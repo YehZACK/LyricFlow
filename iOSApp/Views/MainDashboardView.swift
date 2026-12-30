@@ -187,6 +187,9 @@ struct MainDashboardView: View {
         .onChange(of: coordinator.snapshot?.title) { _, _ in
             refreshArtistProfile()
         }
+        .onChange(of: coordinator.snapshot?.album) { _, _ in
+            refreshArtistProfile()
+        }
         .fullScreenCover(isPresented: $showFullScreen) {
             FullScreenLyricsView(appScheme: colorScheme)
                 .environment(coordinator)
@@ -657,22 +660,15 @@ struct MainDashboardView: View {
                                 .foregroundStyle(Color(red: 0.28, green: 0.78, blue: 0.56))
                         }
 
-                        HStack(spacing: 6) {
-                            if let fans = info?.formattedFans {
-                                Text(fans)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let genre = info?.genre {
-                                Text(genre)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(LFDesign.accent)
-                                    .lfInfoBadge(tint: LFDesign.accent)
-                            } else if info?.formattedFans == nil {
-                                Text("正在即時偵測藝人資料…")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                            }
+                        if let genre = info?.genre {
+                            Text(genre)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(LFDesign.accent)
+                                .lfInfoBadge(tint: LFDesign.accent)
+                        } else if artistService.isLoading {
+                            Text("正在讀取藝人資料…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
                         }
                     }
 
@@ -771,7 +767,7 @@ struct MainDashboardView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let url = info?.appleMusicURL {
+                if let url = info?.workURL ?? ArtistInfoService.searchWorkURL(artist: primaryArtist, title: snapshot.title) {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         openURL(url)

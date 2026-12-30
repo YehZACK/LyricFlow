@@ -63,7 +63,7 @@ struct RadioKey: View {
     private var keyFace: some View {
         let cap = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let ink = palette.legend.color
-        VStack(spacing: 6) {
+        return VStack(spacing: 6) {
             HStack(spacing: 3) {
                 if hasLight {
                     Circle()
