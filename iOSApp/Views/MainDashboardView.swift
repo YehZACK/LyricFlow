@@ -294,27 +294,61 @@ struct MainDashboardView: View {
             }()
 
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    Text(coordinator.snapshot?.title ?? "等待播放音樂")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Spacer()
-                    if let snap = coordinator.snapshot, snap.duration > 0 {
-                        Text("\(Self.formatTime(realElapsed)) / \(Self.formatTime(snap.duration))")
-                            .font(.system(size: 11, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(LFDesign.subtleFill, in: Capsule())
-                    }
-                }
-
-                // Primary lyric readout: fixed height prevents card resizing; tapping opens full-screen teleprompter
+                // Tappable top + lyrics block: album cover, marquee title/artist, fixed-height lyrics, dotted bar
                 VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .center, spacing: 12) {
+                        Group {
+                            if let art = coordinator.artworkImage {
+                                Image(uiImage: art)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                            } else {
+                                ZStack {
+                                    LFDesign.subtleFill
+                                    Image(systemName: "music.note")
+                                        .font(.system(size: 20, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(LFDesign.hairline, lineWidth: 0.7)
+                        )
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            AppleMusicMarqueeText(
+                                text: coordinator.snapshot?.title ?? "等待播放音樂",
+                                font: .system(size: 16, weight: .semibold),
+                                color: Color.primary
+                            )
+                            .frame(height: 21)
+
+                            AppleMusicMarqueeText(
+                                text: coordinator.snapshot?.artist ?? coordinator.statusMessage,
+                                font: .system(size: 13, weight: .regular),
+                                color: Color.secondary
+                            )
+                            .frame(height: 18)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if let snap = coordinator.snapshot, snap.duration > 0 {
+                            Text("\(Self.formatTime(realElapsed)) / \(Self.formatTime(snap.duration))")
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(LFDesign.subtleFill, in: Capsule())
+                        }
+                    }
+
+                    // Fixed-height lyric readout so card height stays rock-steady across short/long lines
                     VStack(alignment: .leading, spacing: 5) {
                         Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
-                            .font(.system(size: 22, weight: .medium))
+                            .font(.system(size: 21, weight: .medium))
                             .foregroundStyle(.primary)
                             .lineSpacing(3)
                             .lineLimit(2)
@@ -326,14 +360,9 @@ struct MainDashboardView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.88)
-                        } else if let artist = coordinator.snapshot?.artist, !artist.isEmpty {
-                            Text(artist)
-                                .font(.system(size: 13, weight: .regular))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 96, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, minHeight: 88, maxHeight: 88, alignment: .topLeading)
 
                     DottedPlaybackBar(progress: progress, isPlaying: coordinator.snapshot?.isPlaying == true)
                 }
@@ -345,11 +374,49 @@ struct MainDashboardView: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("開啟全螢幕提詞機")
 
-                if coordinator.selectedSource == .appleMusic {
+                if coordinator.selectedSource == .spotify && !coordinator.spotify.isConnected {
                     Divider().overlay(LFDesign.hairline)
-                    HStack(spacing: 28) {
+                    HStack(spacing: 10) {
+                        Text("需先連結 Spotify 帳號才能同步播放")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Spacer()
-                        Button { coordinator.appleMusic.previousTrack() } label: {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showSettings = true
+                        } label: {
+                            Text("前往設定")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(LFDesign.inverseLabel)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(LFDesign.accent, in: Capsule())
+                        }
+                        .buttonStyle(LFPressScaleButtonStyle())
+                    }
+                } else if coordinator.selectedSource == .appleMusic || coordinator.selectedSource == .spotify {
+                    Divider().overlay(LFDesign.hairline)
+                    HStack(spacing: 0) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            coordinator.toggleShuffle()
+                        } label: {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 15, weight: coordinator.isShuffleEnabled ? .semibold : .regular))
+                                .foregroundStyle(coordinator.isShuffleEnabled ? LFDesign.accent : .secondary)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.90))
+                        .accessibilityLabel(coordinator.isShuffleEnabled ? "隨機播放中" : "序列播放中")
+
+                        Spacer(minLength: 4)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            coordinator.previousTrack()
+                        } label: {
                             Image(systemName: "backward.fill")
                                 .font(.system(size: 15))
                                 .frame(width: 36, height: 36)
@@ -357,7 +424,12 @@ struct MainDashboardView: View {
                         }
                         .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.92))
 
-                        Button { coordinator.appleMusic.togglePlayPause() } label: {
+                        Spacer(minLength: 4)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            coordinator.togglePlayPause()
+                        } label: {
                             Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
                                 .font(.system(size: 18))
                                 .frame(width: 44, height: 44)
@@ -366,16 +438,36 @@ struct MainDashboardView: View {
                         }
                         .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.94))
 
-                        Button { coordinator.appleMusic.nextTrack() } label: {
+                        Spacer(minLength: 4)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            coordinator.nextTrack()
+                        } label: {
                             Image(systemName: "forward.fill")
                                 .font(.system(size: 15))
                                 .frame(width: 36, height: 36)
                                 .contentShape(Circle())
                         }
                         .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.92))
-                        Spacer()
+
+                        Spacer(minLength: 4)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            coordinator.cycleRepeatMode()
+                        } label: {
+                            Image(systemName: coordinator.repeatMode == .one ? "repeat.1" : "repeat")
+                                .font(.system(size: 15, weight: coordinator.repeatMode != .off ? .semibold : .regular))
+                                .foregroundStyle(coordinator.repeatMode != .off ? LFDesign.accent : .secondary)
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.90))
+                        .accessibilityLabel(coordinator.repeatMode == .one ? "單曲循環" : (coordinator.repeatMode == .all ? "列表循環" : "關閉循環"))
                     }
                     .foregroundStyle(.primary)
+                    .padding(.horizontal, 4)
                 }
             }
         }

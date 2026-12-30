@@ -366,14 +366,69 @@ public final class AppCoordinator {
         }
     }
 
+    public func togglePlayPause() {
+        switch selectedSource {
+        case .appleMusic:
+            appleMusic.togglePlayPause()
+        case .spotify:
+            spotify.togglePlayPause(currentlyPlaying: snapshot?.isPlaying == true)
+        case .shazam:
+            break
+        }
+    }
+
+    public func previousTrack() {
+        switch selectedSource {
+        case .appleMusic:
+            appleMusic.previousTrack()
+        case .spotify:
+            spotify.previousTrack()
+        case .shazam:
+            break
+        }
+    }
+
+    public func nextTrack() {
+        switch selectedSource {
+        case .appleMusic:
+            appleMusic.nextTrack()
+        case .spotify:
+            spotify.nextTrack()
+        case .shazam:
+            break
+        }
+    }
+
     public func toggleShuffle() {
-        guard selectedSource == .appleMusic else { return }
-        appleMusic.toggleShuffle()
+        switch selectedSource {
+        case .appleMusic:
+            appleMusic.toggleShuffle()
+        case .spotify:
+            let nextState = !isShuffleEnabled
+            isShuffleEnabled = nextState
+            spotify.setShuffle(nextState)
+        case .shazam:
+            break
+        }
     }
 
     public func cycleRepeatMode() {
-        guard selectedSource == .appleMusic else { return }
-        appleMusic.cycleRepeatMode()
+        switch selectedSource {
+        case .appleMusic:
+            appleMusic.cycleRepeatMode()
+        case .spotify:
+            let nextMode: PlaybackRepeatMode = {
+                switch repeatMode {
+                case .off: return .all
+                case .all: return .one
+                case .one: return .off
+                }
+            }()
+            repeatMode = nextMode
+            spotify.setRepeat(nextMode)
+        case .shazam:
+            break
+        }
     }
 
     public func refreshAppleMusicPlaybackModes() {
@@ -498,6 +553,15 @@ public final class AppCoordinator {
         spotify.onSnapshot = { [weak self] snap in
             guard let self, self.selectedSource == .spotify else { return }
             self.handleSnapshot(snap)
+        }
+        spotify.onStatusChange = { [weak self] msg in
+            guard let self, self.selectedSource == .spotify else { return }
+            self.statusMessage = msg
+        }
+        spotify.onPlaybackModesChanged = { [weak self] shuffle, rep in
+            guard let self, self.selectedSource == .spotify else { return }
+            if self.isShuffleEnabled != shuffle { self.isShuffleEnabled = shuffle }
+            if self.repeatMode != rep { self.repeatMode = rep }
         }
         shazam.onSnapshot = { [weak self] snap in
             guard let self, self.selectedSource == .shazam else { return }

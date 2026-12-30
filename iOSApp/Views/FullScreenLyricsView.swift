@@ -1757,7 +1757,7 @@ private struct AppleMusicJellyBackdrop: View {
 
 
 // MARK: - Apple Music Seamless Edge-Faded Marquee Text (~30 pt/s, 2.6s hold)
-private struct AppleMusicMarqueeText: View {
+struct AppleMusicMarqueeText: View {
     let text: String
     let font: Font
     let color: Color
