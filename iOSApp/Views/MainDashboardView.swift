@@ -265,9 +265,12 @@ struct MainDashboardView: View {
                 Text("靈動歌詞")
                     .font(.system(size: 26, weight: .semibold, design: .default))
                     .foregroundStyle(.primary)
-                Text(isPlaying ? "\(coordinator.selectedSource.rawValue) 同步中" : "\(coordinator.selectedSource.rawValue) 待命中")
-                    .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(isPlaying ? LFDesign.accent : .secondary)
+                HStack(spacing: 6) {
+                    ServiceBrandIcon(source: coordinator.selectedSource, size: 18)
+                    Text(isPlaying ? "\(coordinator.selectedSource.rawValue) 同步中" : "\(coordinator.selectedSource.rawValue) 待命中")
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundStyle(isPlaying ? LFDesign.accent : .secondary)
+                }
             }
             Spacer()
         }

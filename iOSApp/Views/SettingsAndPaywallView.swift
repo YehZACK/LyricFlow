@@ -425,13 +425,17 @@ private struct SpotifyConnectView: View {
                 // Status Card
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
-                        if coordinator.spotify.isConnected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 28))
-                                .foregroundStyle(Color(red: 0.11, green: 0.73, blue: 0.33))
-                        } else {
-                            ServiceBrandIcon(source: .spotify, size: 32)
-                        }
+                        ServiceBrandIcon(source: .spotify, size: 32)
+                            .overlay(alignment: .bottomTrailing) {
+                                if coordinator.spotify.isConnected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.white, Color(red: 0.08, green: 0.65, blue: 0.31))
+                                        .background(.black, in: Circle())
+                                        .offset(x: 3, y: 3)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(coordinator.spotify.isConnected ? "已連結 Spotify" : "尚未連結 Spotify")
                                 .font(.system(size: 17, weight: .semibold))
@@ -577,132 +581,6 @@ private struct SpotifyConnectView: View {
         }
     }
 }
-
-
-private struct ServiceBrandIcon: View {
-    let source: MusicSource
-    var size: CGFloat = 28
-
-    var body: some View {
-        let radius = size * (7.0 / 28.0)
-        ZStack {
-            switch source {
-            case .appleMusic:
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.99, green: 0.36, blue: 0.44),
-                                Color(red: 0.98, green: 0.13, blue: 0.24)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                // Crisp double eighth-note silhouette
-                Canvas { ctx, s in
-                    let w = s.width
-                    let h = s.height
-                    // Left & right noteheads
-                    var leftHead = Path(ellipseIn: CGRect(x: w * 0.19, y: h * 0.61, width: w * 0.21, height: h * 0.16))
-                    var rightHead = Path(ellipseIn: CGRect(x: w * 0.54, y: h * 0.54, width: w * 0.21, height: h * 0.16))
-                    ctx.fill(leftHead, with: .color(.white))
-                    ctx.fill(rightHead, with: .color(.white))
-                    // Stems & angled top beam
-                    var beam = Path()
-                    beam.move(to: CGPoint(x: w * 0.345, y: h * 0.66))
-                    beam.addLine(to: CGPoint(x: w * 0.345, y: h * 0.27))
-                    beam.addLine(to: CGPoint(x: w * 0.745, y: h * 0.19))
-                    beam.addLine(to: CGPoint(x: w * 0.745, y: h * 0.60))
-                    beam.addLine(to: CGPoint(x: w * 0.68, y: h * 0.60))
-                    beam.addLine(to: CGPoint(x: w * 0.68, y: h * 0.315))
-                    beam.addLine(to: CGPoint(x: w * 0.41, y: h * 0.37))
-                    beam.addLine(to: CGPoint(x: w * 0.41, y: h * 0.66))
-                    beam.closeSubpath()
-                    ctx.fill(beam, with: .color(.white))
-                }
-                .frame(width: size, height: size)
-
-            case .spotify:
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.black)
-                Circle()
-                    .fill(Color(red: 0.11, green: 0.84, blue: 0.38))
-                    .frame(width: size * 0.84, height: size * 0.84)
-                Canvas { ctx, s in
-                    let w = s.width
-                    let h = s.height
-                    // 3 classic curved Spotify sound-wave arcs
-                    let arcs: [(CGPoint, CGPoint, CGPoint, CGFloat)] = [
-                        (CGPoint(x: w * 0.24, y: h * 0.41), CGPoint(x: w * 0.50, y: h * 0.30), CGPoint(x: w * 0.77, y: h * 0.43), w * 0.088),
-                        (CGPoint(x: w * 0.27, y: h * 0.55), CGPoint(x: w * 0.50, y: h * 0.46), CGPoint(x: w * 0.73, y: h * 0.57), w * 0.074),
-                        (CGPoint(x: w * 0.30, y: h * 0.68), CGPoint(x: w * 0.49, y: h * 0.61), CGPoint(x: w * 0.69, y: h * 0.70), w * 0.062)
-                    ]
-                    for (start, ctrl, end, lw) in arcs {
-                        var p = Path()
-                        p.move(to: start)
-                        p.addQuadCurve(to: end, control: ctrl)
-                        ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: lw, lineCap: .round))
-                    }
-                }
-                .frame(width: size, height: size)
-
-            case .shazam:
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.12, green: 0.67, blue: 1.0),
-                                Color(red: 0.0, green: 0.46, blue: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                // Crisp white outer ring & interlocking Shazam S-hooks
-                Circle()
-                    .stroke(Color.white.opacity(0.95), lineWidth: size * 0.055)
-                    .frame(width: size * 0.78, height: size * 0.78)
-                Canvas { ctx, s in
-                    let w = s.width
-                    let h = s.height
-                    let lw = w * 0.115
-                    var topHook = Path()
-                    topHook.move(to: CGPoint(x: w * 0.54, y: h * 0.29))
-                    topHook.addCurve(
-                        to: CGPoint(x: w * 0.34, y: h * 0.50),
-                        control1: CGPoint(x: w * 0.35, y: h * 0.26),
-                        control2: CGPoint(x: w * 0.28, y: h * 0.40)
-                    )
-                    topHook.addCurve(
-                        to: CGPoint(x: w * 0.49, y: h * 0.59),
-                        control1: CGPoint(x: w * 0.38, y: h * 0.56),
-                        control2: CGPoint(x: w * 0.44, y: h * 0.59)
-                    )
-                    ctx.stroke(topHook, with: .color(.white), style: StrokeStyle(lineWidth: lw, lineCap: .round))
-
-                    var botHook = Path()
-                    botHook.move(to: CGPoint(x: w * 0.46, y: h * 0.71))
-                    botHook.addCurve(
-                        to: CGPoint(x: w * 0.66, y: h * 0.50),
-                        control1: CGPoint(x: w * 0.65, y: h * 0.74),
-                        control2: CGPoint(x: w * 0.72, y: h * 0.60)
-                    )
-                    botHook.addCurve(
-                        to: CGPoint(x: w * 0.51, y: h * 0.41),
-                        control1: CGPoint(x: w * 0.62, y: h * 0.44),
-                        control2: CGPoint(x: w * 0.56, y: h * 0.41)
-                    )
-                    ctx.stroke(botHook, with: .color(.white), style: StrokeStyle(lineWidth: lw, lineCap: .round))
-                }
-                .frame(width: size, height: size)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-    }
-}
-
 
 private struct DynamicIslandSettingsView: View {
     @Environment(AppCoordinator.self) private var coordinator

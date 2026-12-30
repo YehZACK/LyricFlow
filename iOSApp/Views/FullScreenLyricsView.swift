@@ -264,9 +264,7 @@ struct FullScreenLyricsView: View {
                             Button("標準") { baseFontSize = 28 }
                             Button("大字") { baseFontSize = 33 }
                             Divider()
-                            Button("前往 Apple Music", systemImage: "music.note") {
-                                openMusicApp()
-                            }
+                            openMusicMenuItem
                             Button("關閉提詞機", systemImage: "chevron.down") {
                                 dismissLyrics(wasLandscape: false)
                             }
@@ -382,9 +380,7 @@ struct FullScreenLyricsView: View {
                                 toggleOrientation(currentlyLandscape: false)
                             }
                             Divider()
-                            Button("前往 Apple Music", systemImage: "music.note") {
-                                openMusicApp()
-                            }
+                            openMusicMenuItem
                             Button("關閉播放器", systemImage: "chevron.down") {
                                 dismissLyrics(wasLandscape: false)
                             }
@@ -470,12 +466,11 @@ struct FullScreenLyricsView: View {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             openMusicApp()
                         } label: {
-                            Image(systemName: "airpodspro")
-                                .font(.system(size: 19, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.72))
+                            ServiceBrandIcon(source: coordinator.selectedSource.playbackApp, size: 26)
                                 .frame(width: 48, height: 48)
                                 .contentShape(Circle())
                         }
+                        .accessibilityLabel("前往 \(coordinator.selectedSource.playbackApp.rawValue)")
                         .buttonStyle(.plain)
 
                         Spacer()
@@ -500,8 +495,15 @@ struct FullScreenLyricsView: View {
         }
     }
 
+    private var openMusicMenuItem: some View {
+        let app = coordinator.selectedSource.playbackApp
+        return Button(action: openMusicApp) {
+            Label("前往 \(app.rawValue)", image: app.iconAssetName)
+        }
+    }
+
     private func openMusicApp() {
-        let urlString = (coordinator.selectedSource == .spotify) ? "spotify://" : "music://"
+        let urlString = coordinator.selectedSource.playbackApp == .spotify ? "spotify://" : "music://"
         if let url = URL(string: urlString) {
             UIApplication.shared.open(url)
         }
@@ -591,9 +593,7 @@ struct FullScreenLyricsView: View {
                         Button("標準") { baseFontSize = 28 }
                         Button("大字") { baseFontSize = 33 }
                         Divider()
-                        Button("前往 Apple Music", systemImage: "music.note") {
-                            openMusicApp()
-                        }
+                        openMusicMenuItem
                         Button("關閉提詞機", systemImage: "chevron.down") {
                             dismissLyrics(wasLandscape: true)
                         }
@@ -1921,10 +1921,11 @@ private struct AppleMusicQueueSheet: View {
 
                 if coordinator.upNextQueue.isEmpty {
                     VStack(spacing: 14) {
+                        let app = coordinator.selectedSource.playbackApp
                         Spacer(minLength: 10)
-                        Text(coordinator.isShuffleEnabled
+                        Text(app == .appleMusic && coordinator.isShuffleEnabled
                              ? "隨機播放模式下，Apple 系統限制第三方 App 讀取即時待播清單。"
-                             : "目前無法取得後續曲目，點擊下方可開啟 Apple Music 查看完整序列。")
+                             : "目前無法取得後續曲目，點擊下方可開啟 \(app.rawValue) 查看完整序列。")
                             .font(.system(size: 14))
                             .foregroundStyle(.white.opacity(0.68))
                             .multilineTextAlignment(.center)
@@ -1934,7 +1935,11 @@ private struct AppleMusicQueueSheet: View {
                             dismiss()
                             openMusicApp()
                         } label: {
-                            Label("前往 Apple Music 查看序列", systemImage: "music.note.list")
+                            Label {
+                                Text("前往 \(app.rawValue) 查看序列")
+                            } icon: {
+                                ServiceBrandIcon(source: app, size: 20)
+                            }
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 20)
