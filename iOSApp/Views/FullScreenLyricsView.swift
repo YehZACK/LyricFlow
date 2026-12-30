@@ -159,7 +159,6 @@ struct FullScreenLyricsView: View {
                 }
             }
             .frame(width: safeGeo.size.width, height: safeGeo.size.height)
-            .offset(y: dragDismissOffset)
             .background {
                 GeometryReader { screen in
                     albumColorBackdrop(size: screen.size, displaysLyrics: displaysLyrics)
@@ -170,6 +169,17 @@ struct FullScreenLyricsView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
+            .clipShape(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: min(38, max(0, dragDismissOffset * 0.45)),
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 0,
+                    topTrailingRadius: min(38, max(0, dragDismissOffset * 0.45)),
+                    style: .continuous
+                )
+            )
+            .offset(y: dragDismissOffset)
+            .compositingGroup()
             .environment(\.colorScheme, scheme)
             .preferredColorScheme(scheme)
         }
@@ -318,24 +328,7 @@ struct FullScreenLyricsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 6)
-                        .onChanged { value in
-                            if value.translation.height > 0 {
-                                dragDismissOffset = value.translation.height
-                            }
-                        }
-                        .onEnded { value in
-                            if value.translation.height > 85 || value.predictedEndTranslation.height > 140 {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                dismissLyrics(wasLandscape: isLandscape)
-                            } else {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                                    dragDismissOffset = 0
-                                }
-                            }
-                        }
-                )
+                .gesture(pullToDismissGesture(isLandscape: isLandscape))
 
             }
             .frame(height: isLandscape ? 24 : 22)
@@ -423,8 +416,36 @@ struct FullScreenLyricsView: View {
                 .padding(.trailing, 14)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
+                .contentShape(Rectangle())
+                .simultaneousGesture(pullToDismissGesture(isLandscape: false))
             }
         }
+    }
+
+    /// Unified silky pull-to-dismiss gesture shared across the gray grabber bar & song-title band.
+    private func pullToDismissGesture(isLandscape: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .onChanged { value in
+                let dy = value.translation.height
+                if dy >= 0 {
+                    // Direct 1:1 follow with slight soft damping on very long pulls
+                    dragDismissOffset = dy <= 220 ? dy : 220 + (dy - 220) * 0.35
+                } else {
+                    dragDismissOffset = max(-10, dy * 0.12)
+                }
+            }
+            .onEnded { value in
+                let dy = value.translation.height
+                let predicted = value.predictedEndTranslation.height
+                if dy > 95 || predicted > 180 {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    dismissLyrics(wasLandscape: isLandscape)
+                } else {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                        dragDismissOffset = 0
+                    }
+                }
+            }
     }
 
     // MARK: - Portrait cover stage spacer (actual artwork lives as ONE persistent hero view in ZStack)
@@ -508,24 +529,7 @@ struct FullScreenLyricsView: View {
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 6)
-                        .onChanged { value in
-                            if value.translation.height > 0 {
-                                dragDismissOffset = value.translation.height
-                            }
-                        }
-                        .onEnded { value in
-                            if value.translation.height > 85 || value.predictedEndTranslation.height > 140 {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                dismissLyrics(wasLandscape: false)
-                            } else {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                                    dragDismissOffset = 0
-                                }
-                            }
-                        }
-                )
+                .gesture(pullToDismissGesture(isLandscape: false))
 
             coverStage
 
@@ -853,6 +857,9 @@ struct FullScreenLyricsView: View {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
         }
         dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            dragDismissOffset = 0
+        }
     }
 
     @ViewBuilder

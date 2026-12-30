@@ -193,7 +193,7 @@ public final class LyricsFetcher: Sendable {
         guard let url = comp.url else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 7
-        req.setValue("AurisMUSIC/2.0.6 (iOS)", forHTTPHeaderField: "User-Agent")
+        req.setValue("AurisMUSIC/2.0.7 (iOS)", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
@@ -392,7 +392,7 @@ public final class LyricsFetcher: Sendable {
         guard let url = components.url else { return [] }
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
-        req.setValue("AurisMUSIC/2.0.6 (iOS)", forHTTPHeaderField: "User-Agent")
+        req.setValue("AurisMUSIC/2.0.7 (iOS)", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
