@@ -8,12 +8,15 @@ public struct ArtworkPalette: Equatable, Sendable {
     public let secondary: Color
     public let accent: Color
     public let base: Color
+    public let lyricShade: Double
+    let coverLayout: CoverLayout
 
     public static let fallback = ArtworkPalette(
         primary: Color(red: 0.42, green: 0.18, blue: 0.24),
         secondary: Color(red: 0.20, green: 0.16, blue: 0.26),
         accent: Color(red: 0.56, green: 0.46, blue: 0.36),
-        base: Color(red: 0.05, green: 0.05, blue: 0.06)
+        base: Color(red: 0.05, green: 0.05, blue: 0.06),
+        lyricShade: 0.22, coverLayout: .fallback
     )
 }
 
@@ -26,7 +29,7 @@ public enum ArtworkColorExtractor {
 
     public static func extractPalette(from image: UIImage) -> ArtworkPalette {
         guard let cgImage = image.cgImage else { return .fallback }
-        let sampleSize = 14
+        let sampleSize = 36
         let width = sampleSize
         let height = sampleSize
         let bytesPerPixel = 4
@@ -45,6 +48,7 @@ public enum ArtworkColorExtractor {
             return .fallback
         }
 
+        context.interpolationQuality = .high
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
         var topR = 0.0, topG = 0.0, topB = 0.0, topCount = 0.0
@@ -123,7 +127,15 @@ public enum ArtworkColorExtractor {
         let accent = clampColor(highR, highG, highB, factor: 0.74, maxVal: 0.76, minVal: 0.22)
         let base = clampColor(darkR * 0.6 + bR * 0.4, darkG * 0.6 + bG * 0.4, darkB * 0.6 + bB * 0.4, factor: 0.38, maxVal: 0.18, minVal: 0.03)
 
-        return ArtworkPalette(primary: primary, secondary: secondary, accent: accent, base: base)
+        // Estimate exposure once per cover. Bright artwork needs extra contrast
+        // for white lyrics, while dark or neutral artwork should keep its tones.
+        let topLuma = 0.2126 * tR + 0.7152 * tG + 0.0722 * tB
+        let bottomLuma = 0.2126 * bR + 0.7152 * bG + 0.0722 * bB
+        let shade = min(0.48, max(0.18, max(topLuma, bottomLuma) * 0.55))
+        return ArtworkPalette(primary: primary, secondary: secondary, accent: accent, base: base,
+                              lyricShade: shade,
+                              coverLayout: CoverLayout.analyze(rgba: pixels, side: sampleSize,
+                                                               imageSize: image.size))
     }
 
     /// Pre-bakes a tiny 96x96 high-contrast blurred texture ONCE on song change (~1.5ms).

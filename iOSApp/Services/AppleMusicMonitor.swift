@@ -181,8 +181,15 @@ public final class AppleMusicMonitor {
             isPlaying: isPlaying,
             source: .appleMusic
         )
-        let img = item.artwork?.image(at: CGSize(width: 1024, height: 1024))
-        onArtwork?(img)
+        // Request the native aspect ratio when the media item provides one.
+        if let artwork = item.artwork {
+            let size = artwork.bounds.size
+            let ratio = size.width > 0 && size.height > 0 ? size.width / size.height : 1
+            let target = CGSize(width: min(1024, 1024 * ratio), height: min(1024, 1024 / ratio))
+            onArtwork?(artwork.image(at: target))
+        } else {
+            onArtwork?(nil)
+        }
 
         let releaseYear: String? = item.releaseDate.map {
             String(Calendar.current.component(.year, from: $0))

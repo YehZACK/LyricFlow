@@ -443,7 +443,8 @@ public final class AppCoordinator {
         guard let urlString, let url = URL(string: urlString) else { return }
         Task {
             if let (data, _) = try? await URLSession.shared.data(from: url),
-               let img = UIImage(data: data), self.snapshot?.artworkURLString == urlString {
+               let img = UIImage(data: data), self.snapshot?.artworkURLString == urlString,
+               self.snapshot?.source != .appleMusic {
                 self.applyArtwork(img)
                 self.pushLiveActivityUpdate(startIfNeeded: false)
             }
@@ -520,6 +521,7 @@ public final class AppCoordinator {
         let hadSnapshot = snapshot != nil
         snapshot = newSnapshot
         guard let snap = newSnapshot else {
+            applyArtwork(nil)
             lyricLoadTask?.cancel()
             translationTask?.cancel()
             lyrics = nil
@@ -555,6 +557,8 @@ public final class AppCoordinator {
                 await self?.loadLyricsForTrack(snap, trackKey: key)
             }
             if snap.source != .appleMusic {
+                // A new song must not inherit the previous remote cover or its layout.
+                applyArtwork(nil)
                 loadRemoteArtworkIfNeeded(from: snap.artworkURLString)
             }
             if snap.source == .spotify {

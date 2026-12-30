@@ -8,7 +8,7 @@ struct SettingsAndPaywallView: View {
     @Binding var appearance: AppAppearance
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.2"
     }()
 
     var body: some View {
@@ -18,13 +18,14 @@ struct SettingsAndPaywallView: View {
                     settingsSection(title: "外觀") {
                         AppearancePicker(selection: $appearance)
                         Divider()
-                        HStack {
+                        VStack(alignment: .leading, spacing: 10) {
                             Label("專輯封面", systemImage: "photo.on.rectangle")
                                 .font(.system(size: 16))
-                            Spacer()
                             CoverStylePicker()
                                 .pickerStyle(.segmented)
-                                .frame(maxWidth: 176)
+                            Text("自動模式會依封面比例和四周的留白選擇版型，保留完整圖案。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)

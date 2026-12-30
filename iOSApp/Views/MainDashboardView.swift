@@ -221,9 +221,8 @@ struct MainDashboardView: View {
                 }
             }
             .fullScreenCover(isPresented: $showFullScreen) {
-                FullScreenLyricsView()
+                FullScreenLyricsView(appScheme: colorScheme)
                     .environment(coordinator)
-                    .preferredColorScheme(appearance.colorScheme)
             }
             .sheet(isPresented: $showSearchSheet) {
                 ManualLyricSearchSheet()
