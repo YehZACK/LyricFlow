@@ -10,7 +10,7 @@ struct FullScreenLyricsView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
 
-    @State private var baseFontSize: CGFloat = 28
+    @State private var baseFontSize: CGFloat = 31
     @State private var showControls: Bool = true
     @State private var dragDismissOffset: CGFloat = 0
     @State private var controlsAutoHideTask: Task<Void, Never>?
@@ -185,8 +185,8 @@ struct FullScreenLyricsView: View {
                         openMusicApp()
                     } label: {
                         albumThumbnail
-                            .frame(width: 66, height: 66)
-                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .frame(width: 74, height: 74)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .shadow(color: .black.opacity(0.30), radius: 10, y: 4)
                     }
                     .buttonStyle(.plain)
@@ -612,7 +612,7 @@ struct FullScreenLyricsView: View {
                     .onAppear {
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
                         } else {
                             let hasIntro = (doc.lines.first?.startTime ?? 0) >= 5.0
                             proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
@@ -625,14 +625,14 @@ struct FullScreenLyricsView: View {
                         let hasIntro = (doc.lines.first?.startTime ?? 0) >= 5.0
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
                         } else {
                             proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
                         }
                         try? await Task.sleep(nanoseconds: 90_000_000)
                         coordinator.forceSyncNow()
                         if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
                         } else {
                             proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
                         }
@@ -652,10 +652,10 @@ struct FullScreenLyricsView: View {
                                     try? await Task.sleep(nanoseconds: 3_200_000_000)
                                     guard !Task.isCancelled else { return }
                                     await MainActor.run {
-                                        withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
+                                        withAnimation(.spring(duration: 0.56, bounce: 0.02)) {
                                             isUserScrollingLyrics = false
                                             if let idx = coordinator.activeLineIndex {
-                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
                                             }
                                         }
                                     }
@@ -667,10 +667,10 @@ struct FullScreenLyricsView: View {
                                     try? await Task.sleep(nanoseconds: 2_800_000_000)
                                     guard !Task.isCancelled else { return }
                                     await MainActor.run {
-                                        withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
+                                        withAnimation(.spring(duration: 0.56, bounce: 0.02)) {
                                             isUserScrollingLyrics = false
                                             if let idx = coordinator.activeLineIndex {
-                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
                                             }
                                         }
                                     }
@@ -680,8 +680,8 @@ struct FullScreenLyricsView: View {
                     .onChange(of: coordinator.activeLineIndex) { _, newIdx in
                         if let newIdx, !isUserScrollingLyrics {
                             // Critically damped spring (bounce: 0) eliminates any weird vertical jitter/rebound
-                            withAnimation(.spring(duration: 0.65, bounce: 0.0)) {
-                                proxy.scrollTo(newIdx, anchor: UnitPoint(x: 0.5, y: 0.30))
+                            withAnimation(.spring(duration: 0.56, bounce: 0.02)) {
+                                proxy.scrollTo(newIdx, anchor: UnitPoint(x: 0.5, y: 0.14))
                             }
                         }
                     }
@@ -1034,10 +1034,10 @@ private struct BeautifulLyricRow: View {
             return absDistance == 1 ? 0.28 : 0.15
         }
         switch absDistance {
-        case 1: return 0.50
-        case 2: return 0.34
-        case 3: return 0.22
-        default: return 0.13
+        case 1: return 0.60
+        case 2: return 0.42
+        case 3: return 0.28
+        default: return 0.16
         }
     }
 
@@ -1067,7 +1067,15 @@ private struct BeautifulLyricRow: View {
 
     private var cascadeDelay: Double {
         if isActive { return 0 }
-        return min(Double(absDistance) * 0.032, 0.16)
+        // Staggered waterfall delay matching Apple Music's liquid lyric wave
+        return min(Double(absDistance) * 0.044, 0.22)
+    }
+
+    private var targetOffsetY: CGFloat {
+        if isBrowsing { return 0 }
+        if isActive { return 0 }
+        if signedDistance < 0 { return -5 }
+        return min(CGFloat(absDistance) * 2.5, 9.0)
     }
 
     var body: some View {
@@ -1089,26 +1097,28 @@ private struct BeautifulLyricRow: View {
                 }
             } else {
                 Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(line.text) : line.text)
-                    .font(.system(size: fontSize, weight: .bold))
-                    .tracking(-0.35)
+                    .font(.system(size: fontSize, weight: .heavy))
+                    .tracking(-0.55)
                     .foregroundStyle(.white.opacity(targetOpacity))
                     .multilineTextAlignment(textAlignment)
-                    .lineSpacing(3.5)
-                    .shadow(color: isActive ? .white.opacity(0.26) : .clear, radius: isActive ? 10 : 0)
+                    .lineSpacing(2.5)
+                    .shadow(color: .black.opacity(isActive ? 0.34 : 0.16), radius: isActive ? 8 : 3, y: 2)
             }
 
             if showTranslation, let trans = line.translatedText, !trans.isEmpty {
                 Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(trans) : trans)
-                    .font(.system(size: max(13, fontSize * 0.52), weight: .medium))
-                    .foregroundStyle(.white.opacity(isActive ? 0.76 : targetOpacity * 0.72))
+                    .font(.system(size: max(15, fontSize * 0.54), weight: .semibold))
+                    .foregroundStyle(.white.opacity(isActive ? 0.90 : targetOpacity * 0.85))
                     .multilineTextAlignment(textAlignment)
-                    .lineSpacing(2)
+                    .lineSpacing(2.0)
+                    .shadow(color: .black.opacity(isActive ? 0.28 : 0.12), radius: 4, y: 1)
             }
         }
         .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
         .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
+        .offset(y: targetOffsetY)
         .blur(radius: targetBlur)
-        .animation(.spring(duration: 0.30, bounce: 0.0).delay(cascadeDelay), value: activeIndex)
+        .animation(.spring(duration: 0.44, bounce: 0.05).delay(cascadeDelay), value: activeIndex)
         .animation(.easeOut(duration: 0.24), value: isBrowsing)
     }
 }
@@ -1173,7 +1183,7 @@ private struct AppleMusicSweepText: View {
     }
 }
 
-// MARK: - Beautiful-Lyrics / Apple Music Smooth 3-Dot Instrumental Interlude
+// MARK: - Apple Music 3-Dot Instrumental Interlude (Staggered Fill, Breathing Wave & Vanish Exit)
 private struct BeautifulInterludeSlot: View {
     let snapshot: PlaybackSnapshot
     let offsetMs: Double
@@ -1184,41 +1194,80 @@ private struct BeautifulInterludeSlot: View {
     var body: some View {
         if isActiveSlot {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-            let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
-            let totalGap = max(1.0, gapEnd - gapStart)
-            let p = (pos - gapStart) / totalGap
+                let now = timeline.date.timeIntervalSinceReferenceDate
+                let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
+                let totalGap = max(1.0, gapEnd - gapStart)
+                let elapsed = pos - gapStart
+                let remaining = gapEnd - pos
+                let clampedP = min(1.0, max(0.0, elapsed / totalGap))
 
-            // Smoothly fade/expand in over first 0.55s and smoothly collapse out over last 0.45s
-            let fadeIn = min(1.0, max(0.0, (pos - gapStart) / 0.55))
-            let fadeOut = min(1.0, max(0.0, (gapEnd - pos) / 0.45))
-            let envelope = isActiveSlot ? min(fadeIn, fadeOut) : 0.0
-            let smoothEnv = envelope * envelope * (3.0 - 2.0 * envelope) // cubic smoothstep
-            let clampedP = min(1.0, max(0.0, p))
+                // Container envelope: expand in smoothly over 0.48s, collapse over final 0.48s
+                let enterEnv = min(1.0, max(0.0, elapsed / 0.48))
+                let collapseEnv = min(1.0, max(0.0, remaining / 0.48))
+                let rawEnv = min(enterEnv, collapseEnv)
+                let smoothEnv = rawEnv * rawEnv * (3.0 - 2.0 * rawEnv)
 
-            HStack(spacing: 11) {
-                ForEach(0..<3, id: \.self) { dotIdx in
-                    let segStart = Double(dotIdx) / 3.0
-                    let segEnd = Double(dotIdx + 1) / 3.0
-                    let local = min(1.0, max(0.0, (clampedP - segStart) / (segEnd - segStart)))
-                    let litCurve = local * local * (3.0 - 2.0 * local)
-                    // Gentle Apple Music / beautiful-lyrics floating breath
-                    let dotScale: CGFloat = 0.78 + 0.34 * CGFloat(litCurve)
-                    let dotFloatY: CGFloat = -2.2 * CGFloat(sin(local * .pi))
-                    let dotOpacity: Double = 0.28 + 0.72 * litCurve
-                    let glow: CGFloat = CGFloat(8.0 * litCurve)
+                // Vanish phase begins 0.62s before the next lyric enters
+                let exitWindow: Double = 0.62
+                let exitProgress = remaining < exitWindow
+                    ? min(1.0, max(0.0, (exitWindow - remaining) / exitWindow))
+                    : 0.0
 
-                    Circle()
-                        .fill(Color.white.opacity(dotOpacity))
-                        .frame(width: 11, height: 11)
-                        .scaleEffect(dotScale)
-                        .offset(y: dotFloatY)
-                        .shadow(color: .white.opacity(0.65 * litCurve), radius: glow)
+                HStack(spacing: 10) {
+                    ForEach(0..<3, id: \.self) { dotIdx in
+                        let idx = Double(dotIdx)
+
+                        // Sequential left-to-right fill across the interlude duration
+                        let segStart = idx / 3.0
+                        let segEnd = (idx + 1.0) / 3.0
+                        let local = min(1.0, max(0.0, (clampedP - segStart) / (segEnd - segStart)))
+                        let litCurve = local * local * (3.0 - 2.0 * local)
+
+                        // Staggered entrance (emil-style ease-out from 0.62 -> 1.0)
+                        let dotEnterT = min(1.0, max(0.0, (elapsed - idx * 0.06) / 0.36))
+                        let dotEnterEase = 1.0 - pow(1.0 - dotEnterT, 3.0)
+
+                        // Subtle organic breathing wave matching Apple Music interlude dots
+                        let breath = 0.048 * sin(now * 2.8 - idx * 0.72)
+
+                        // Signature Apple Music vanish animation: subtle anticipation swell,
+                        // then staggered shrink + upward drift + fade out
+                        let staggerShift = idx * 0.11
+                        let dotExitT = exitProgress > 0
+                            ? min(1.0, max(0.0, (exitProgress - staggerShift) / max(0.25, 1.0 - staggerShift)))
+                            : 0.0
+                        let exitSwell = dotExitT > 0 && dotExitT < 0.25
+                            ? sin((dotExitT / 0.25) * .pi) * 0.09
+                            : 0.0
+                        let exitShrink = dotExitT >= 0.22
+                            ? pow((dotExitT - 0.22) / 0.78, 2.0)
+                            : 0.0
+
+                        let baseScale: Double = 0.84 + 0.22 * litCurve + breath
+                        let enterScale: Double = 0.62 + 0.38 * dotEnterEase
+                        let exitScale: Double = (1.0 + exitSwell) * (1.0 - 0.68 * exitShrink)
+                        let finalScale = CGFloat(max(0.18, baseScale * enterScale * exitScale))
+
+                        let enterOffsetY: Double = 3.0 * (1.0 - dotEnterEase)
+                        let activeFloatY: Double = -2.0 * sin(local * .pi)
+                        let exitOffsetY: Double = -6.5 * exitShrink
+                        let finalOffsetY = CGFloat(enterOffsetY + activeFloatY + exitOffsetY)
+
+                        let baseOpacity: Double = 0.30 + 0.70 * litCurve
+                        let finalOpacity = max(0.0, min(1.0, baseOpacity * dotEnterEase * (1.0 - exitShrink)))
+                        let glowRadius = CGFloat(8.0 * litCurve * (1.0 - exitShrink))
+
+                        Circle()
+                            .fill(Color.white.opacity(finalOpacity))
+                            .frame(width: 11.5, height: 11.5)
+                            .scaleEffect(finalScale)
+                            .offset(y: finalOffsetY)
+                            .shadow(color: .white.opacity(0.60 * litCurve * (1.0 - exitShrink)), radius: glowRadius)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 30 * CGFloat(smoothEnv))
-            .scaleEffect(0.75 + 0.25 * CGFloat(smoothEnv), anchor: .leading)
-            .opacity(smoothEnv)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 30 * CGFloat(smoothEnv))
+                .opacity(smoothEnv)
             }
         }
     }
@@ -1301,11 +1350,15 @@ private struct AppleMusicJellyBackdrop: View {
     var body: some View {
         // ZERO per-frame .blur() calls! Native Metal MeshGradient + pure GPU transforms on pre-baked 96x96 texture.
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isPlaying)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate * 0.62
+            let now = timeline.date.timeIntervalSinceReferenceDate
+            let t = now * 0.62
             let w = max(1, size.width)
             let h = max(1, size.height)
-            // Gentle rhythmic breathing ("跳動感") that expands & dims slightly like Apple Music
-            let pulse = 0.5 + 0.5 * sin(t * 1.45)
+            // Multi-harmonic beat-kick envelope (~115 BPM thump + slower 2-beat breathing swell)
+            let beatPhase = now * 1.92
+            let kick = pow(max(0.0, sin(beatPhase * .pi)), 5.0)
+            let subSwell = 0.5 + 0.5 * sin(beatPhase * .pi * 0.5)
+            let pulse = 0.68 * kick + 0.32 * subSwell
 
             ZStack {
                 if #available(iOS 18.0, *) {
@@ -1331,6 +1384,7 @@ private struct AppleMusicJellyBackdrop: View {
                         ],
                         smoothsColors: true
                     )
+                    Color.black.opacity(0.28)
                 } else {
                     LinearGradient(
                         colors: [palette.accent, palette.primary, palette.base],
@@ -1346,8 +1400,8 @@ private struct AppleMusicJellyBackdrop: View {
                         .interpolation(.medium)
                         .scaledToFill()
                         .frame(width: w, height: h)
-                        .scaleEffect(x: 1.42 + 0.16 * sin(t * 0.68) + 0.06 * pulse,
-                                     y: 1.42 + 0.16 * cos(t * 0.56) + 0.06 * pulse)
+                        .scaleEffect(x: 1.42 + 0.16 * sin(t * 0.68) + 0.11 * pulse,
+                                     y: 1.42 + 0.16 * cos(t * 0.56) + 0.11 * pulse)
                         .rotationEffect(.degrees(t * 8.0))
                         .offset(x: w * 0.10 * sin(t * 0.52), y: h * 0.08 * cos(t * 0.44))
                         .opacity(0.50 + 0.14 * pulse)
@@ -1369,7 +1423,7 @@ private struct AppleMusicJellyBackdrop: View {
                 // Drifting bright radial glow orb + deep shadow vignette for authentic Apple Music depth
                 RadialGradient(
                     colors: [
-                        palette.accent.opacity(0.42 + 0.16 * pulse),
+                        palette.accent.opacity(0.40 + 0.28 * pulse),
                         .clear
                     ],
                     center: UnitPoint(
@@ -1377,7 +1431,7 @@ private struct AppleMusicJellyBackdrop: View {
                         y: 0.34 + 0.24 * cos(t * 0.49)
                     ),
                     startRadius: 20,
-                    endRadius: max(w, h) * (0.48 + 0.08 * pulse)
+                    endRadius: max(w, h) * (0.46 + 0.13 * pulse)
                 )
                 .blendMode(.screen)
 
@@ -1410,8 +1464,28 @@ private struct AppleMusicMarqueeText: View {
     @State private var startDate: Date = Date()
 
     private let spacing: CGFloat = 38
-    private let speed: Double = 30.0        // Apple Music marquee speed (pt/sec)
+    private let speed: Double = 32.0        // Apple Music average cruising speed (pt/sec)
     private let pauseDuration: Double = 2.6 // Initial & loop pause (seconds)
+
+    /// C1-continuous velocity profile: smooth gentle start (10%), steady cruise (62%),
+    /// and extended soft deceleration (28%) so the title glides slowly to a stop.
+    private static func marqueeProgress(_ rawU: Double) -> Double {
+        let u = min(1.0, max(0.0, rawU))
+        let a = 0.10 // acceleration fraction
+        let d = 0.28 // slow deceleration fraction before stopping
+        let vmax = 1.0 / (1.0 - 0.5 * (a + d))
+
+        if u < a {
+            return vmax * (0.5 * u - (a / (2.0 * .pi)) * sin(.pi * u / a))
+        } else if u <= 1.0 - d {
+            let sA = vmax * 0.5 * a
+            return sA + vmax * (u - a)
+        } else {
+            let t = u - (1.0 - d)
+            let sCruiseEnd = vmax * (0.5 * a + (1.0 - a - d))
+            return sCruiseEnd + vmax * (0.5 * t + (d / (2.0 * .pi)) * sin(.pi * t / d))
+        }
+    }
 
     private var needsScroll: Bool {
         textWidth > containerWidth + 2 && containerWidth > 0
@@ -1431,7 +1505,7 @@ private struct AppleMusicMarqueeText: View {
                         let phase = elapsed.truncatingRemainder(dividingBy: cycle)
                         let offsetX: CGFloat = phase < pauseDuration
                             ? 0
-                            : -CGFloat((phase - pauseDuration) * speed)
+                            : -CGFloat(Self.marqueeProgress((phase - pauseDuration) / max(0.001, scrollDuration)) * distance)
 
                         HStack(spacing: spacing) {
                             Text(text)

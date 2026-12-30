@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Design Tokens (De-AI'd Editorial Minimalism)
+// MARK: - Design Tokens (Editorial Minimalism + Lumen Micro-Glass + Hallmark/Emil)
 enum LFDesign {
     static let canvas = Color(UIColor { trait in
         trait.userInterfaceStyle == .dark
@@ -28,17 +28,50 @@ enum LFDesign {
             : UIColor.black.withAlphaComponent(0.04)
     })
 
-    /// Single restrained warm accent (replaces loud neon/rainbow gradients)
+    /// Single restrained warm accent (<= 5% viewport usage per Hallmark)
     static let accent = Color(red: 0.86, green: 0.43, blue: 0.23)
+
+    /// Active tint for the floating bottom Liquid Glass navigation pill
+    static let tabActiveTint = Color(red: 0.04, green: 0.52, blue: 1.0)
+
+    /// Neutral slate ink used for layered semi-transparent micro-glass shadows
+    static let shadowPrimary = Color(red: 0.133, green: 0.149, blue: 0.188)
+    static let shadowSecondary = Color(red: 0.125, green: 0.137, blue: 0.192)
+
+    /// Lumen unified easing curve: cubic-bezier(0.22, 0.8, 0.2, 1)
+    static let lumenEase = Animation.timingCurve(0.22, 0.8, 0.2, 1.0, duration: 0.34)
+
+    /// Emil Kowalski responsive control curve: cubic-bezier(0.23, 1, 0.32, 1)
+    static let emilEaseOut = Animation.timingCurve(0.23, 1.0, 0.32, 1.0, duration: 0.16)
 
     static let outerPadding: CGFloat = 18
     static let cardPadding: CGFloat = 18
-    static let cardRadius: CGFloat = 18
+    static let cardRadius: CGFloat = 20
     static let sectionSpacing: CGFloat = 14
 }
 
+/// Emil Kowalski tactile button feedback: scale(0.97) on press with 160ms ease-out.
+/// Automatically skips scaling when iOS Reduce Motion is enabled.
+private struct LFPressScaleButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var pressedScale: CGFloat = 0.97
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(!reduceMotion && configuration.isPressed ? pressedScale : 1.0)
+            .opacity(configuration.isPressed ? 0.92 : 1.0)
+            .animation(
+                reduceMotion ? .easeOut(duration: 0.1) : LFDesign.emilEaseOut,
+                value: configuration.isPressed
+            )
+    }
+}
+
 private struct LFCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
     func body(content: Content) -> some View {
+        let isDark = colorScheme == .dark
         content
             .padding(LFDesign.cardPadding)
             .background(
@@ -47,14 +80,60 @@ private struct LFCardModifier: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: LFDesign.cardRadius, style: .continuous)
-                    .strokeBorder(LFDesign.hairline, lineWidth: 0.6)
+                    .strokeBorder(
+                        LinearGradient(
+                            stops: [
+                                .init(color: isDark ? .white.opacity(0.14) : .white.opacity(0.95), location: 0.0),
+                                .init(color: LFDesign.hairline, location: 0.35),
+                                .init(color: LFDesign.hairline, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.8
+                    )
             )
-            .shadow(color: .black.opacity(0.025), radius: 8, x: 0, y: 2)
+            .shadow(
+                color: LFDesign.shadowPrimary.opacity(isDark ? 0.28 : 0.048),
+                radius: 11,
+                x: 0,
+                y: 9
+            )
+            .shadow(
+                color: LFDesign.shadowSecondary.opacity(isDark ? 0.20 : 0.042),
+                radius: 2.5,
+                x: 0,
+                y: 2
+            )
     }
 }
 
 private extension View {
     func lfCard() -> some View { modifier(LFCardModifier()) }
+}
+
+private enum DashboardBottomTab: Int, CaseIterable, Identifiable {
+    case teleprompter
+    case share
+    case settings
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .teleprompter: return "提詞機"
+        case .share: return "分享"
+        case .settings: return "設定"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .teleprompter: return "text.justify.left"
+        case .share: return "square.and.arrow.up"
+        case .settings: return "gearshape"
+        }
+    }
 }
 
 /// Subtle dotted bar sparkline inspired by editorial minimalist UI design.
@@ -87,6 +166,11 @@ private struct DottedPlaybackBar: View {
 struct MainDashboardView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @Namespace private var bottomTabNamespace
+    @State private var activeBottomTab: DashboardBottomTab = .teleprompter
 
     @State private var showFullScreen = false
     @State private var didAutoOpenFullScreen = false
@@ -95,6 +179,10 @@ struct MainDashboardView: View {
     @State private var showShareCard = false
     @State private var showFileImporter = false
 
+    private var pillAnimation: Animation? {
+        reduceMotion ? .easeOut(duration: 0.14) : LFDesign.lumenEase
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
@@ -102,13 +190,17 @@ struct MainDashboardView: View {
                     headerRow
                     nowPlayingCard
                     displayModesCard
-                    quickActionsStrip
                 }
                 .padding(.horizontal, LFDesign.outerPadding)
                 .padding(.top, 8)
-                .padding(.bottom, 28)
+                .padding(.bottom, 108)
             }
             .background(LFDesign.canvas.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                floatingLiquidGlassBottomBar
+                    .padding(.horizontal, 26)
+                    .padding(.bottom, 10)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 coordinator.attachModelContext(modelContext)
@@ -134,6 +226,20 @@ struct MainDashboardView: View {
                 LyricCardShareView()
                     .environment(coordinator)
             }
+            .onChange(of: showShareCard) { _, isPresented in
+                if !isPresented {
+                    withAnimation(pillAnimation) {
+                        activeBottomTab = .teleprompter
+                    }
+                }
+            }
+            .onChange(of: showSettings) { _, isPresented in
+                if !isPresented {
+                    withAnimation(pillAnimation) {
+                        activeBottomTab = .teleprompter
+                    }
+                }
+            }
             .fileImporter(
                 isPresented: $showFileImporter,
                 allowedContentTypes: [.plainText, .xml],
@@ -151,108 +257,107 @@ struct MainDashboardView: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    // MARK: - Editorial Header
+    // MARK: - Editorial Header (Hallmark: no decorative dot, no middle-dot meta string)
     private var headerRow: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
+        let isPlaying = coordinator.snapshot?.isPlaying == true
+        return HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("靈動歌詞")
                     .font(.system(size: 26, weight: .semibold, design: .default))
                     .foregroundStyle(.primary)
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(coordinator.snapshot?.isPlaying == true ? LFDesign.accent : Color.secondary.opacity(0.4))
-                        .frame(width: 6, height: 6)
-                    Text(coordinator.snapshot?.isPlaying == true ? "\(coordinator.selectedSource.rawValue) 同步中" : "待機中 · \(coordinator.selectedSource.rawValue)")
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(.secondary)
-                }
+                Text(isPlaying ? "\(coordinator.selectedSource.rawValue) 同步中" : "\(coordinator.selectedSource.rawValue) 待命中")
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(isPlaying ? LFDesign.accent : .secondary)
             }
             Spacer()
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Circle())
-                    .lfLiquidGlass(in: Circle())
-            }
-            .buttonStyle(.plain)
         }
         .padding(.bottom, 4)
     }
 
     // MARK: - Now Playing Card
     private var nowPlayingCard: some View {
-        let progress: Double = {
-            guard let snap = coordinator.snapshot, snap.duration > 0 else { return 0 }
-            let pos = snap.currentPosition(offsetMs: coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds)
-            return min(1, max(0, pos / snap.duration))
-        }()
+        TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+            let realElapsed: TimeInterval = {
+                guard let snap = coordinator.snapshot else { return 0 }
+                return min(max(0, snap.duration), max(0, snap.currentPosition(at: timeline.date, offsetMs: 0)))
+            }()
+            let progress: Double = {
+                guard let snap = coordinator.snapshot, snap.duration > 0 else { return 0 }
+                return min(1, max(0, realElapsed / snap.duration))
+            }()
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Text(coordinator.snapshot?.title ?? "等待播放音樂")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer()
-                if let snap = coordinator.snapshot, snap.duration > 0 {
-                    let elapsed = min(snap.duration, max(0, snap.currentPosition(offsetMs: coordinator.trackOffsetMs + coordinator.currentRoute.offsetMilliseconds)))
-                    Text("\(Self.formatTime(elapsed)) / \(Self.formatTime(snap.duration))")
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(LFDesign.subtleFill, in: Capsule())
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Text(coordinator.snapshot?.title ?? "等待播放音樂")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    if let snap = coordinator.snapshot, snap.duration > 0 {
+                        Text("\(Self.formatTime(realElapsed)) / \(Self.formatTime(snap.duration))")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(LFDesign.subtleFill, in: Capsule())
+                    }
                 }
-            }
 
-            // Primary lyric readout (calm, light-weight editorial hierarchy)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineSpacing(3)
-                    .lineLimit(2)
-
-                if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
-                    Text(translated)
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(.secondary)
+                // Primary lyric readout (calm, light-weight editorial hierarchy)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineSpacing(3)
                         .lineLimit(2)
-                } else if let artist = coordinator.snapshot?.artist, !artist.isEmpty {
-                    Text(artist)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            DottedPlaybackBar(progress: progress, isPlaying: coordinator.snapshot?.isPlaying == true)
-
-            if coordinator.selectedSource == .appleMusic {
-                Divider().overlay(LFDesign.hairline)
-                HStack(spacing: 28) {
-                    Spacer()
-                    Button { coordinator.appleMusic.previousTrack() } label: {
-                        Image(systemName: "backward.fill").font(.system(size: 15))
+                    if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
+                        Text(translated)
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    } else if let artist = coordinator.snapshot?.artist, !artist.isEmpty {
+                        Text(artist)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(.secondary)
                     }
-                    Button { coordinator.appleMusic.togglePlayPause() } label: {
-                        Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
-                            .font(.system(size: 18))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .lfLiquidGlass(in: Circle())
-                    }
-                    Button { coordinator.appleMusic.nextTrack() } label: {
-                        Image(systemName: "forward.fill").font(.system(size: 15))
-                    }
-                    Spacer()
                 }
-                .foregroundStyle(.primary)
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                DottedPlaybackBar(progress: progress, isPlaying: coordinator.snapshot?.isPlaying == true)
+
+                if coordinator.selectedSource == .appleMusic {
+                    Divider().overlay(LFDesign.hairline)
+                    HStack(spacing: 28) {
+                        Spacer()
+                        Button { coordinator.appleMusic.previousTrack() } label: {
+                            Image(systemName: "backward.fill")
+                                .font(.system(size: 15))
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.92))
+
+                        Button { coordinator.appleMusic.togglePlayPause() } label: {
+                            Image(systemName: coordinator.snapshot?.isPlaying == true ? "pause.fill" : "play.fill")
+                                .font(.system(size: 18))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Circle())
+                                .lfLiquidGlass(in: Circle())
+                        }
+                        .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.94))
+
+                        Button { coordinator.appleMusic.nextTrack() } label: {
+                            Image(systemName: "forward.fill")
+                                .font(.system(size: 15))
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(LFPressScaleButtonStyle(pressedScale: 0.92))
+                        Spacer()
+                    }
+                    .foregroundStyle(.primary)
+                }
             }
         }
         .lfCard()
@@ -274,15 +379,14 @@ struct MainDashboardView: View {
                 } label: {
                     Text("立即更新")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .lfLiquidGlass(in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LFPressScaleButtonStyle())
             }
             .padding(.vertical, 9)
-
 
             Divider().overlay(LFDesign.hairline)
 
@@ -296,29 +400,111 @@ struct MainDashboardView: View {
         .lfCard()
     }
 
-    // MARK: - Quiet Action Strip
-    private var quickActionsStrip: some View {
-        HStack(spacing: 10) {
-            actionPill(title: "提詞機", icon: "text.justify.left") { showFullScreen = true }
-            actionPill(title: "分享", icon: "square.and.arrow.up") { showShareCard = true }
+    // MARK: - Floating Bottom Apple Liquid Glass Capsule Bar (Lumen sliding .track + specular shadow)
+    private var floatingLiquidGlassBottomBar: some View {
+        let isDark = colorScheme == .dark
+        return HStack(spacing: 4) {
+            ForEach(DashboardBottomTab.allCases) { tab in
+                bottomGlassTab(tab, isDark: isDark)
+            }
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .lfLiquidGlass(in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    LinearGradient(
+                        stops: [
+                            .init(color: isDark ? .white.opacity(0.24) : .white.opacity(0.95), location: 0.0),
+                            .init(color: isDark ? .white.opacity(0.06) : .black.opacity(0.05), location: 0.55),
+                            .init(color: isDark ? .white.opacity(0.14) : .white.opacity(0.55), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
+                )
+                .allowsHitTesting(false)
+        )
+        .shadow(
+            color: LFDesign.shadowPrimary.opacity(isDark ? 0.36 : 0.085),
+            radius: 12,
+            x: 0,
+            y: 9
+        )
+        .shadow(
+            color: LFDesign.shadowSecondary.opacity(isDark ? 0.24 : 0.058),
+            radius: 3,
+            x: 0,
+            y: 2
+        )
     }
 
-    private func actionPill(title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .medium))
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
+    private func bottomGlassTab(_ tab: DashboardBottomTab, isDark: Bool) -> some View {
+        let isSelected = activeBottomTab == tab
+        return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(pillAnimation) {
+                activeBottomTab = tab
             }
-            .foregroundStyle(.primary)
+            let delay: TimeInterval = (tab == .teleprompter || reduceMotion) ? 0.0 : 0.12
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                switch tab {
+                case .teleprompter:
+                    showFullScreen = true
+                case .share:
+                    showShareCard = true
+                case .settings:
+                    showSettings = true
+                }
+            }
+        } label: {
+            VStack(spacing: 3) {
+                if reduceMotion {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
+                } else {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
+                        .symbolEffect(.bounce, value: isSelected)
+                }
+                Text(tab.title)
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+            }
+            .foregroundStyle(isSelected ? LFDesign.tabActiveTint : .primary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 13)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .lfLiquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.vertical, 8)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.92))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: isDark ? .white.opacity(0.32) : .white, location: 0.0),
+                                            .init(color: isDark ? .white.opacity(0.06) : .black.opacity(0.05), location: 1.0)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.8
+                                )
+                        )
+                        .shadow(
+                            color: LFDesign.shadowPrimary.opacity(isDark ? 0.30 : 0.08),
+                            radius: 6,
+                            x: 0,
+                            y: 3
+                        )
+                        .matchedGeometryEffect(id: "lumenActiveTabPill", in: bottomTabNamespace)
+                }
+            }
+            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LFPressScaleButtonStyle())
     }
 
     private func rowHeader(title: String) -> some View {

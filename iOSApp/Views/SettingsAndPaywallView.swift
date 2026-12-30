@@ -6,7 +6,7 @@ struct SettingsAndPaywallView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
     }()
 
     var body: some View {
