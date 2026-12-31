@@ -426,61 +426,6 @@ public final class AppCoordinator {
         }
     }
 
-    public var radioNotice: String?
-    @ObservationIgnored private var radioRefresh: Task<Void, Never>?
-
-    /// Do not fake playback state when the app only recognizes ambient audio.
-    func performRadioAction(_ command: RadioCommand) {
-        radioRefresh?.cancel()
-        radioNotice = nil
-        switch selectedSource {
-        case .shazam:
-            radioNotice = "識歌模式只能辨識環境音樂。請先切換至 Apple Music 或 Spotify。"
-        case .spotify:
-            guard spotify.isConnected else {
-                radioNotice = "請先在設定中登入 Spotify，再選擇播放裝置。"
-                return
-            }
-            sendRadioCommand(command)
-        case .appleMusic:
-            let before = snapshot
-            let shuffle = isShuffleEnabled
-            sendRadioCommand(command)
-            // A system-player notification can arrive late or be coalesced.
-            radioRefresh = Task { [weak self] in
-                for delay in [250_000_000, 650_000_000] {
-                    try? await Task.sleep(nanoseconds: UInt64(delay))
-                    guard !Task.isCancelled, let self, self.selectedSource == .appleMusic else { return }
-                    self.appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: self.snapshot)
-                }
-                guard let self else { return }
-                guard let after = self.snapshot else {
-                    self.radioNotice = "請確認已允許音樂存取，並先在 Apple Music 播放一首歌。"
-                    return
-                }
-                guard let before else { return }
-                if command == .playPause && before.isPlaying == after.isPlaying {
-                    self.radioNotice = "Apple Music 尚未切換播放狀態，請確認音樂權限或回到音樂 App 查看。"
-                } else if command == .shuffle && shuffle == self.isShuffleEnabled {
-                    self.radioNotice = "Apple Music 尚未變更隨機播放，請確認目前的播放佇列。"
-                } else if (command == .next || command == .previous),
-                          before.trackID == after.trackID, before.title == after.title,
-                          abs(before.currentPosition() - after.currentPosition()) < 0.5 {
-                    self.radioNotice = "曲目尚未切換，請確認 Apple Music 佇列有可切換的歌曲。"
-                }
-            }
-        }
-    }
-
-    private func sendRadioCommand(_ command: RadioCommand) {
-        switch command {
-        case .shuffle: toggleShuffle()
-        case .playPause: togglePlayPause()
-        case .previous: previousTrack()
-        case .next: nextTrack()
-        }
-    }
-
     public func togglePlayPause() {
         switch selectedSource {
         case .appleMusic:

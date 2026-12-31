@@ -2046,52 +2046,6 @@ private struct AlbumPlaybackBars: View {
             if values == nil { return }
             try? await Task.sleep(nanoseconds: 35_000_000)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(!playing ? "已暫停" : (measured == nil ? "播放節奏示意" : "低、中、高頻音訊分析"))
-        .task(id: key) { await followLocalTrack() }
-    }
-
-    @MainActor private func followLocalTrack() async {
-        measured = nil
-        guard !key.isEmpty, let snapshot,
-              let item = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem,
-              String(item.persistentID) == snapshot.trackID,
-              !item.hasProtectedAsset, !item.isCloudItem, let url = item.assetURL,
-              url.isFileURL || url.scheme == "ipod-library",
-              let input = try? await LyricSpectrumInput(url: url) else { return }
-        while !Task.isCancelled, let live = coordinator.snapshot,
-              live.source == .appleMusic, live.trackID == snapshot.trackID, live.isPlaying {
-            let values = await input.frame(at: live.currentPosition())
-            guard !Task.isCancelled else { return }
-            measured = values
-            if values == nil { return }
-            try? await Task.sleep(nanoseconds: 35_000_000)
-        }
-    }
-
-    private func height(_ i: Int, _ t: Double, _ vocal: Double) -> CGFloat {
-        guard playing else { return 2.4 }
-        if reduceMotion { return CGFloat([8, 14, 19, 12, 7][i % 5]) }
-        let value: Double
-        if let measured {
-            value = measured[i]
-        } else {
-            // Streaming metadata has no samples. Use three illustrative envelopes.
-            let shift = Double(i % 5) * 0.54
-            let shape = 1 - abs(Double(i % 5) - 2) * 0.115
-            let wave = 0.5 + 0.5 * sin(t * 5.4 + shift)
-            switch i / 5 {
-            case 0:
-                let swell = pow(0.5 + 0.5 * sin(t * 9.3 + 0.3 * shift), 2)
-                value = shape * (0.14 + 0.60 * swell + 0.2 * wave)
-            case 1:
-                value = shape * (0.1 + vocal * (0.46 + 0.44 * wave))
-            default:
-                let sparkle = pow(0.5 + 0.5 * sin(t * 19 + shift), 3)
-                value = shape * (0.08 + 0.24 * wave + 0.45 * sparkle * vocal)
-            }
-        }
-        return 2.4 + CGFloat(value) * 25.6
     }
 
     /// Estimates current vocal presence from synced lyric / TTML word timing.
