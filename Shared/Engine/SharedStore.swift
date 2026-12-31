@@ -33,6 +33,20 @@ public enum SharedStore {
         return (try? Data(contentsOf: file)) == Data(revision.uuidString.utf8)
     }
 
+    static func writeLiveArtwork(_ data: Data?) {
+        guard let file = container?.appendingPathComponent("live-artwork.jpg") else { return }
+        if let data {
+            try? data.write(to: file, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    static func readLiveArtwork() -> Data? {
+        guard let file = container?.appendingPathComponent("live-artwork.jpg") else { return nil }
+        return try? Data(contentsOf: file)
+    }
+
     @MainActor private(set) static var lastWrite: WidgetPlayback?
     @MainActor static func publish(_ state: WidgetPlayback, force: Bool = false) -> Bool {
         guard let url = container?.appendingPathComponent("playback-v2.plist") else { return false }

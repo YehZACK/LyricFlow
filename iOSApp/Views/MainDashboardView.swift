@@ -712,7 +712,7 @@ struct MainDashboardView: View {
                             ArtistBanner(info: info, spotifyArtist: coordinator.spotify.profileLink(
                                 for: info.artistName, trackID: coordinator.snapshot?.source == .spotify
                                     ? coordinator.snapshot?.trackID : nil))
-                                .id(info.artistName)
+                                .id("\(info.artistName)|\(info.appleMusicURL?.absoluteString ?? "")")
                         }
                     }
                     .clipped()
@@ -753,9 +753,11 @@ struct MainDashboardView: View {
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Color(red: 0.28, green: 0.78, blue: 0.56))
+                            if info?.appleMusicURL != nil {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Color(red: 0.28, green: 0.78, blue: 0.56))
+                            }
                         }
 
                         if let genre = info?.genre {

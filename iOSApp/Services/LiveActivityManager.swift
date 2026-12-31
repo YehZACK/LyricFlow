@@ -33,7 +33,7 @@ final class LiveActivityManager {
     }
 
     func sync(enabled: Bool, song: PlaybackSnapshot?, doc: LyricsDocument?, index: Int?,
-              position: Double, translate: Bool, now: Date) -> String {
+              position: Double, translate: Bool, artworkRev: Int = 0, now: Date) -> String {
         if !initialized {
             initialized = true
             let existing = Session.activities
@@ -42,7 +42,7 @@ final class LiveActivityManager {
         }
         guard enabled else { finish(); return "" }
         guard now >= nextCheck else { return "" }
-        nextCheck = now.addingTimeInterval(0.18)
+        nextCheck = now.addingTimeInterval(0.14)
         guard let song, !(song.isPlaying && song.duration > 0 && now.timeIntervalSince(song.trackStartDate) >= song.duration) else {
             if session != nil && pendingEnd == nil {
                 pendingEnd = Task { [weak self] in
@@ -75,6 +75,7 @@ final class LiveActivityManager {
         var right = String(song.artist.prefix(5))
         var remaining = song.duration > 0 ? song.duration - now.timeIntervalSince(song.trackStartDate) : 30
         var cue = -1
+        var lineProgress = 0.0
         if let doc, doc.isSynced, !doc.isInstrumental, let index, doc.lines.indices.contains(index) {
             let item = doc.lines[index]
             let next = index + 1 < doc.lines.count ? doc.lines[index + 1].startTime : song.duration
@@ -86,23 +87,39 @@ final class LiveActivityManager {
                 cue = index
                 line = String(item.text.prefix(180))
                 if translate { translation = item.translatedText.map { String($0.prefix(100)) } }
-                if let page = cached?.marquee.page(at: position) {
-                    left = page.left
-                    right = page.right
+                if let marquee = cached?.marquee {
+                    if let page = marquee.page(at: position) {
+                        left = page.left
+                        right = page.right
+                    }
+                    lineProgress = marquee.progress(at: position)
                 }
                 remaining = min(remaining, end - position)
             }
         } else if let first = doc?.lines.first, first.startTime > position {
             remaining = min(remaining, first.startTime - position)
         }
-        let state = AurisLyrics.ContentState(title: title, line: line, translation: translation,
-            left: left, right: right, playing: song.isPlaying, index: cue)
+        let quantizedProgress = (lineProgress * 100).rounded() / 100
+        let stepSeconds = 0.24
+        let state = AurisLyrics.ContentState(
+            title: title,
+            line: line,
+            translation: translation,
+            left: left,
+            right: right,
+            playing: song.isPlaying,
+            index: cue,
+            progress: quantizedProgress,
+            stepSeconds: stepSeconds,
+            artworkRev: artworkRev
+        )
         let expiry = song.isPlaying ? now.addingTimeInterval(max(1, remaining + 0.5)) : nil
         if let last, session != nil {
             let drift = abs((expiry ?? .distantFuture).timeIntervalSince(deadline ?? .distantFuture))
-            if state == last && drift < 0.6 { return "" }
-            if last.title == state.title && last.index == cue && last.playing == state.playing &&
-                now.timeIntervalSince(lastUpdate) < 0.38 { return "" }
+            let sameLine = last.title == state.title && last.index == cue && last.playing == state.playing && last.artworkRev == state.artworkRev
+            let progressDelta = abs(state.progress - last.progress)
+            if sameLine && progressDelta < 0.02 && drift < 0.6 { return "" }
+            if sameLine && now.timeIntervalSince(lastUpdate) < 0.22 { return "" }
         }
         guard let bytes = try? JSONEncoder().encode(state), bytes.count < 3900 else { return "歌詞過長，已略過" }
         let content = ActivityContent(state: state, staleDate: expiry)

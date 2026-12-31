@@ -13,7 +13,7 @@ struct SettingsAndPaywallView: View {
     @State private var widgetStatus = "點「檢查同步」確認桌面小工具能否讀取目前資料。"
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.30"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.31"
     }()
 
     @MainActor private func checkWidget() async {

@@ -31,8 +31,17 @@ struct ArtistBanner: View {
                 .transition(.opacity)
             }
         }
-        .task(id: info.artistName) {
+        .task(id: info) {
+            portrait = nil
             if let apple = await Self.catalogImage(for: info), await display(apple) { return }
+            if let applePage = await Self.appleMusicPageImage(for: info.appleMusicURL),
+               await display(applePage) { return }
+            if let appleURL = info.appleMusicURL, appleURL.pathComponents.contains("artist"),
+               let bytes = await Self.channelPreview(appleURL),
+               let photo = await Portrait.decode(bytes), !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.3)) { portrait = photo }
+                return
+            }
             if let artist = spotifyArtist, let image = await Self.spotifyThumbnail(artist),
                await display(image) { return }
             if !Task.isCancelled, let item = info.wikiItem, let url = ArtistChannels.request(item),
@@ -92,6 +101,36 @@ struct ArtistBanner: View {
                 continuation.resume(returning: data)
             }
         }
+    }
+
+    /// Parses the official Apple Music artist page's Open Graph portrait (works without MusicKit developer token).
+    private static func appleMusicPageImage(for url: URL?) async -> URL? {
+        guard let url, url.scheme == "https",
+              ["music.apple.com", "itunes.apple.com"].contains(url.host ?? ""),
+              url.pathComponents.contains("artist") else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 5)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        guard let (bytes, response) = try? await MetadataDownloads.session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
+              let html = String(data: bytes, encoding: .utf8) else { return nil }
+        let patterns = [
+            #"<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']"#,
+            #"<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']"#
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+               let range = Range(match.range(at: 1), in: html) {
+                let raw = String(html[range]).replacingOccurrences(of: "&amp;", with: "&")
+                guard let imageURL = URL(string: raw),
+                      let host = imageURL.host?.lowercased(),
+                      host.hasSuffix("mzstatic.com"),
+                      !raw.lowercased().contains("apple-music-logo"),
+                      !raw.lowercased().contains("default") else { continue }
+                return imageURL
+            }
+        }
+        return nil
     }
 
     // No extra authorization prompt. Only request officially exposed artist artwork.

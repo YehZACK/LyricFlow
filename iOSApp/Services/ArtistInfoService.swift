@@ -102,7 +102,7 @@ final class ArtistInfoService {
     private static func fetchAll(rawArtist: String, rawTitle: String, rawAlbum: String) async -> ArtistProfileInfo {
         let (primaryArtist, featured) = splitArtists(rawArtist)
 
-        async let deezerTask = fetchDeezerArtist(name: primaryArtist)
+        async let deezerTask = fetchDeezerArtist(name: primaryArtist, title: rawTitle)
         async let itunesTask = fetchITunesTrackAndReleases(artist: primaryArtist, title: rawTitle, album: rawAlbum)
         async let wikiTask = fetchWikipediaSummary(artist: primaryArtist)
 
@@ -146,41 +146,64 @@ final class ArtistInfoService {
         let albumCount: Int?
     }
 
-    private struct DeezerSearchResponse: Decodable {
-        struct Item: Decodable {
+    private struct DeezerTrackSearchResponse: Decodable {
+        struct ArtistObj: Decodable {
+            let id: Int?
             let name: String
             let picture_xl: String?
             let picture_big: String?
-            let nb_album: Int?
+        }
+        struct Item: Decodable {
+            let title: String
+            let artist: ArtistObj
         }
         let data: [Item]?
     }
 
-    private static func fetchDeezerArtist(name: String) async -> DeezerInfo? {
-        var comps = URLComponents(string: "https://api.deezer.com/search/artist")
+    private static func normalizeForMatch(_ value: String) -> String {
+        let stripped = value
+            .replacingOccurrences(of: #"\s*[\(\[（【](?:feat\.?|ft\.?|featuring)[^)\]\）\】]*[\)\]）】]"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .lowercased()
+        return stripped.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
+    }
+
+    private static func fetchDeezerArtist(name: String, title: String) async -> DeezerInfo? {
+        // Never blindly match a stranger by artist name alone; require the playing track to exist on Deezer.
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty else { return nil }
+        var comps = URLComponents(string: "https://api.deezer.com/search/track")
         comps?.queryItems = [
-            URLQueryItem(name: "q", value: name),
-            URLQueryItem(name: "limit", value: "3")
+            URLQueryItem(name: "q", value: "artist:\"\(name)\" track:\"\(cleanTitle)\""),
+            URLQueryItem(name: "limit", value: "8")
         ]
         guard let url = comps?.url else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
-        req.setValue("AurisMUSIC/2.0.23 (iOS)", forHTTPHeaderField: "User-Agent")
+        req.setValue("AurisMUSIC/2.0.31 (iOS)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await MetadataDownloads.session.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
-              let decoded = try? JSONDecoder().decode(DeezerSearchResponse.self, from: data),
+              let decoded = try? JSONDecoder().decode(DeezerTrackSearchResponse.self, from: data),
               let items = decoded.data, !items.isEmpty else {
             return nil
         }
 
-        let target = name.lowercased()
-        let exact = items.filter { $0.name.lowercased() == target }
-        guard exact.count == 1, let best = exact.first else { return nil }
+        let targetArtist = normalizeForMatch(name)
+        let targetTitle = normalizeForMatch(cleanTitle)
+        guard !targetArtist.isEmpty, !targetTitle.isEmpty else { return nil }
+
+        let matched = items.filter { item in
+            let a = normalizeForMatch(splitArtists(item.artist.name).primary)
+            let t = normalizeForMatch(item.title)
+            return a == targetArtist && (t == targetTitle || t.hasPrefix(targetTitle) || targetTitle.hasPrefix(t))
+        }
+        // Only trust the portrait if all matched tracks agree on one artist ID (avoid same-name collisions).
+        let uniqueIDs = Set(matched.compactMap { $0.artist.id })
+        guard uniqueIDs.count == 1, let best = matched.first?.artist else { return nil }
         let photoStr = best.picture_xl ?? best.picture_big
         return DeezerInfo(
             portraitURL: photoStr.flatMap(URL.init(string:)),
-            albumCount: best.nb_album
+            albumCount: nil
         )
     }
 
@@ -356,6 +379,12 @@ final class ArtistInfoService {
             return nil
         }
 
+        let lower = extract.lowercased()
+        let musicHints = ["歌手", "音樂", "樂團", "專輯", "單曲", "饒舌", "作詞", "作曲", "唱片", "主唱",
+                          "singer", "musician", "rapper", "band", "songwriter", "record producer",
+                          "vocalist", "composer", "discography", "album", "hip hop", "dj"]
+        let isMusicArticle = musicHints.contains { lower.contains($0) }
+        guard isMusicArticle else { return nil }
         let imgStr = decoded.originalimage?.source ?? decoded.thumbnail?.source
         let pageStr = decoded.content_urls?.mobile?.page
         return WikiInfo(

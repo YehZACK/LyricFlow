@@ -21,13 +21,14 @@ public final class AppCoordinator {
 
     private func updateLiveLyrics() {
         if !liveEnabled {
-            _ = liveManager.sync(enabled: false, song: nil, doc: nil, index: nil, position: 0, translate: false, now: Date())
+            _ = liveManager.sync(enabled: false, song: nil, doc: nil, index: nil, position: 0, translate: false, artworkRev: liveArtworkRevision, now: Date())
             return
         }
+        updateWidgetThumbnail()
         let now = Date()
         let position = snapshot?.currentPosition(at: now, offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs) ?? 0
         let message = liveManager.sync(enabled: liveEnabled, song: snapshot, doc: lyrics,
-            index: activeLineIndex, position: position, translate: showTranslation && !isChineseSong, now: now)
+            index: activeLineIndex, position: position, translate: showTranslation && !isChineseSong, artworkRev: liveArtworkRevision, now: now)
         if !message.isEmpty && liveStatus != message { liveStatus = message }
     }
 
@@ -192,6 +193,7 @@ public final class AppCoordinator {
     @ObservationIgnored private var pendingWidgetWrite: Task<Void, Never>?
     @ObservationIgnored private var widgetThumbnail: Data?
     @ObservationIgnored private var thumbnailSource: UIImage?
+    @ObservationIgnored private var liveArtworkRevision: Int = 0
 
     @discardableResult
     public func refreshHomeWidget() -> Bool {
@@ -206,6 +208,8 @@ public final class AppCoordinator {
         thumbnailSource = artworkImage
         guard let image = artworkImage else {
             widgetThumbnail = nil
+            SharedStore.writeLiveArtwork(nil)
+            liveArtworkRevision += 1
             return
         }
         let targetSide: CGFloat = 180
@@ -218,6 +222,8 @@ public final class AppCoordinator {
             image.draw(in: CGRect(origin: .zero, size: newSize))
         }
         widgetThumbnail = thumb.jpegData(compressionQuality: 0.72)
+        SharedStore.writeLiveArtwork(widgetThumbnail)
+        liveArtworkRevision += 1
     }
 
     public func togglePiP() {
