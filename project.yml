@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "2.0.32"
-    CURRENT_PROJECT_VERSION: "40"
+    MARKETING_VERSION: "2.0.33"
+    CURRENT_PROJECT_VERSION: "41"
     DEVELOPMENT_TEAM: "YOUR_TEAM_ID"
 
 targets:
@@ -39,6 +39,7 @@ targets:
             CFBundleURLSchemes:
               - lyricflow
         NSAppleMusicUsageDescription: "AurisMUSIC 需要存取音樂播放狀態，以便在 App 內同步顯示目前播放歌曲的歌詞。"
+        NSMotionUsageDescription: "讓藝人黑膠的流體和亮粉隨手機傾斜與晃動，動作資料僅用於本機動畫。"
         NSMicrophoneUsageDescription: "僅在您手動開啟「識歌模式」時使用麥克風辨識環境音樂，音訊不會被儲存或上傳至第三方伺服器。"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:

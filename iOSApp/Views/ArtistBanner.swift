@@ -13,7 +13,7 @@ struct ArtistBanner: View {
     var body: some View {
         GeometryReader { proxy in
             if let portrait {
-                let crop = ArtistFraming(image: portrait.image.size, canvas: proxy.size, faces: portrait.faces)
+                let crop = ArtistFraming(image: portrait.image.size, canvas: proxy.size, faces: portrait.faces, circular: true)
                 ZStack(alignment: .topLeading) {
                     if crop.needsBackdrop {
                         Image(uiImage: portrait.image)

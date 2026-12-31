@@ -452,34 +452,34 @@ struct MainDashboardView: View {
 
     private func radioDisplayWindow(isPlaying: Bool) -> some View {
         let screenBase = palette.display.color
-        let display = TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
-            let elapsed = computeElapsed(at: timeline.date)
-            let progress = computeProgress(elapsed: elapsed)
-
-            VStack(alignment: .leading, spacing: 12) {
-                radioTopRow(isPlaying: isPlaying, elapsed: elapsed)
-                radioLyricsPanel
-                radioProgressBar(progress: progress, isPlaying: isPlaying)
+        let display = VStack(alignment: .leading, spacing: 12) {
+            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                radioTopRow(isPlaying: isPlaying, elapsed: computeElapsed(at: timeline.date))
             }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(screenBase)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.13), lineWidth: 0.7)
-                    .allowsHitTesting(false)
+            radioLyricsPanel
+            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                let elapsed = computeElapsed(at: timeline.date)
+                radioProgressBar(progress: computeProgress(elapsed: elapsed), isPlaying: isPlaying)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .onTapGesture {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                openedFromRadio = true
-                showFullScreen = true
-            }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel("開啟全螢幕提詞機")
         }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(screenBase)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.13), lineWidth: 0.7)
+                .allowsHitTesting(false)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onTapGesture {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            openedFromRadio = true
+            showFullScreen = true
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("開啟全螢幕提詞機")
         return Group {
             if #available(iOS 18.0, *) {
                 display.matchedTransitionSource(id: "radioDisplay", in: playerZoom)
@@ -584,26 +584,7 @@ struct MainDashboardView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(coordinator.currentLineText ?? (coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"))
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.95))
-                    .lineSpacing(3)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.84)
-                    .contentTransition(.opacity)
-
-                if let translated = coordinator.currentTranslatedText, !translated.isEmpty {
-                    Text(translated)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(Color.white.opacity(0.84))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.88)
-                        .contentTransition(.opacity)
-                }
-            }
-            .animation(LFDesign.chipSpring, value: coordinator.currentLineText)
-            .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 72, alignment: .topLeading)
+            RadioCaption(visible: homeVisible)
             .padding(12)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -702,48 +683,7 @@ struct MainDashboardView: View {
     private func artistProfileCard(info: ArtistProfileInfo?, fallbackArtist: String) -> some View {
         let displayName = info?.artistName ?? fallbackArtist
         return VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                Rectangle()
-                    .fill(.clear)
-                    .frame(height: 208)
-                    .background { fallbackHeroImage }
-                    .overlay {
-                        if let info {
-                            ArtistBanner(info: info, spotifyArtist: coordinator.spotify.profileLink(
-                                for: info.artistName, trackID: coordinator.snapshot?.source == .spotify
-                                    ? coordinator.snapshot?.trackID : nil))
-                                .id("\(info.artistName)|\(info.appleMusicURL?.absoluteString ?? "")")
-                        }
-                    }
-                    .clipped()
-                .contentShape(Rectangle())
-                .overlay(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black.opacity(0.45), location: 0.0),
-                            .init(color: .clear, location: 0.35),
-                            .init(color: .black.opacity(0.28), location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-
-                HStack {
-                    Text("藝人簡介")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
-                    Spacer()
-                    if artistService.isLoading {
-                        ProgressView()
-                            .tint(.white)
-                            .scaleEffect(0.8)
-                    }
-                }
-                .padding(16)
-            }
-            .allowsHitTesting(false)
+            ArtistVinyl(info: info, visible: homeVisible && !showSearchSheet)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {
@@ -814,26 +754,6 @@ struct MainDashboardView: View {
         )
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.05), radius: 1.1, x: 0, y: 1)
         .shadow(color: LFDesign.shadowPrimary.opacity(colorScheme == .dark ? 0.32 : 0.06), radius: 10, x: 0, y: 4)
-    }
-
-    @ViewBuilder
-    private var fallbackHeroImage: some View {
-        if let art = coordinator.artworkImage {
-            Image(uiImage: art)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } else {
-            LinearGradient(
-                colors: [coordinator.artworkPalette.accent.opacity(0.6), coordinator.artworkPalette.base],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .overlay {
-                Image(systemName: "person.fill")
-                    .font(.system(size: 46))
-                    .foregroundStyle(.white.opacity(0.35))
-            }
-        }
     }
 
     private func trackCreditsCard(info: ArtistProfileInfo?, snapshot: PlaybackSnapshot) -> some View {
@@ -1221,5 +1141,44 @@ private struct DiscSpin<Face: View>: View {
         .onChange(of: running, initial: true) { _, value in
             rotation.setRunning(value, at: ProcessInfo.processInfo.systemUptime, period: period)
         }
+    }
+}
+
+/// Observe cue changes independently of the elapsed-time and progress timers.
+private struct RadioCaption: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let visible: Bool
+
+    var body: some View {
+        let cue = coordinator.activeLineIndex
+        let animate = visible && !reduceMotion && coordinator.snapshot?.isPlaying == true && cue != nil
+        let placeholder = coordinator.isMarkedInstrumental ? "純音樂模式" : "開始播放後會顯示同步歌詞"
+        ZStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(coordinator.currentLineText ?? placeholder)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.97))
+                    .lineSpacing(2)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.82)
+                    .layoutPriority(1)
+                if let translation = coordinator.currentTranslatedText, !translation.isEmpty {
+                    Text(translation)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.84))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.84)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(cue)
+            .transition(animate ? .push(from: .bottom) : .identity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 80, alignment: .leading)
+        .clipped()
+        .animation(animate ? .easeOut(duration: 0.16) : nil, value: cue)
+        .accessibilityElement(children: .combine)
     }
 }

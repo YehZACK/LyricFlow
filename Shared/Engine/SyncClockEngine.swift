@@ -22,7 +22,7 @@ public final class SyncClockEngine: @unchecked Sendable {
     ) -> Int? {
         guard !document.lines.isEmpty else { return nil }
         let totalOffset = trackOffsetMs + routeOffsetMs
-        let position = snapshot.currentPosition(at: date, offsetMs: totalOffset)
+        let position = snapshot.currentPosition(at: date) + totalOffset / 1000
 
         var low = 0
         var high = document.lines.count - 1
@@ -38,6 +38,19 @@ public final class SyncClockEngine: @unchecked Sendable {
             }
         }
         return result
+    }
+
+    /// Wake on the next cue when it would fall between regular ticks.
+    /// Use the unbounded anchor so that a negative user offset also delays the first cue.
+    static func nextTick(document: LyricsDocument?, index: Int?, snapshot: PlaybackSnapshot?,
+                         offsetMs: Double, now: Date = Date()) -> TimeInterval {
+        let interval = 0.05
+        let next = (index ?? -1) + 1
+        guard let snapshot, snapshot.isPlaying, let document,
+              document.lines.indices.contains(next) else { return interval }
+        let remaining = document.lines[next].startTime - now.timeIntervalSince(snapshot.trackStartDate) - offsetMs / 1000
+        guard remaining.isFinite else { return interval }
+        return min(interval, max(0.001, remaining))
     }
 
     // MARK: - Automatic Audio Route Detection (CarPlay / AirPods / Speaker)

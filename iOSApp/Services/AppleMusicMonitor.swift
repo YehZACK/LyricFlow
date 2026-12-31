@@ -191,7 +191,9 @@ public final class AppleMusicMonitor {
         }
 
         let isPlaying = (player.playbackState == .playing)
-        let position = player.currentPlaybackTime.isNaN ? 0 : max(0, player.currentPlaybackTime)
+        let sample = player.currentPlaybackTime
+        let sampledAt = Date()
+        let position = sample.isFinite ? max(0, sample) : 0
         let snapshot = PlaybackSnapshot(
             trackID: String(item.persistentID),
             title: title,
@@ -201,7 +203,8 @@ public final class AppleMusicMonitor {
             currentPosition: position,
             networkRTT: 0,
             isPlaying: isPlaying,
-            source: .appleMusic
+            source: .appleMusic,
+            referenceDate: sampledAt
         )
         // Request the native aspect ratio when the media item provides one.
         if let artwork = item.artwork {
@@ -444,7 +447,9 @@ public final class AppleMusicMonitor {
     public func pollBackgroundStateIfNeeded(currentSnapshot: PlaybackSnapshot?) {
         let item = player.nowPlayingItem
         let isPlayingNow = (player.playbackState == .playing)
-        let posNow = player.currentPlaybackTime.isNaN ? 0 : max(0, player.currentPlaybackTime)
+        let sample = player.currentPlaybackTime
+        let sampledAt = Date()
+        let posNow = sample.isFinite ? max(0, sample) : 0
 
         guard let item, let title = item.title, !title.isEmpty else {
             if currentSnapshot != nil {
@@ -459,11 +464,11 @@ public final class AppleMusicMonitor {
             return
         }
 
-        let expectedPos = snap.currentPosition(offsetMs: 0)
+        let expectedPos = snap.currentPosition(at: sampledAt, offsetMs: 0)
         let drift = abs(posNow - expectedPos)
 
         if (snap.duration <= 0 && item.playbackDuration > 0) || snap.trackID != newID || snap.title != title || snap.artist != (item.artist ?? "")
-            || snap.isPlaying != isPlayingNow || drift > 0.25 {
+            || snap.isPlaying != isPlayingNow || drift > 0.125 {
             emitSnapshot()
         } else {
             syncPlaybackModes()

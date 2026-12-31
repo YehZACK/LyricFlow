@@ -9,7 +9,7 @@ struct SettingsAndPaywallView: View {
     var embeddedInTab: Bool = false
 
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.32"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.33"
     }()
 
     var body: some View {
@@ -24,6 +24,13 @@ struct SettingsAndPaywallView: View {
                             RadioAppearanceView()
                         } label: {
                             settingsNavRow(title: "收音機配色", icon: "paintpalette.fill", iconBg: .indigo)
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                        NavigationLink {
+                            VinylEditor()
+                        } label: {
+                            settingsNavRow(title: "藝人黑膠", icon: "opticaldisc.fill", iconBg: .teal)
                         }
                         .buttonStyle(.plain)
                     }
@@ -306,7 +313,7 @@ private struct GeneralSettingsDetailView: View {
                     }
                     .background(cardBackground)
 
-                    footerText("全域延遲會作用到所有歌詞，並與歌詞單獨設定的延遲疊加")
+                    footerText("歌詞慢了可調成正值，快了可調成負值。每格 50 ms，會與單曲校正值相加。")
                 }
 
                 // Card 2: 強制關閉逐字歌詞

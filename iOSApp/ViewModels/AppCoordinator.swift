@@ -432,12 +432,9 @@ public final class AppCoordinator {
     public var effectiveGlobalAndRouteOffsetMs: Double {
         let isCarPlay = currentRoute.displayName.localizedCaseInsensitiveContains("carplay")
         let routeMs = (isCarPlay && separateCarPlayOffset) ? carPlayOffsetMs : currentRoute.offsetMilliseconds
-        // Automatically compensate iOS hardware/Bluetooth output latency (e.g. AirPods ~150-250ms)
-        // only when no explicit route offset is already set, preventing lyrics from running early.
-        let hardwareLatencyMs = routeMs == 0
-            ? min(400, max(0, AVAudioSession.sharedInstance().outputLatency * 1000.0))
-            : 0
-        return globalOffsetMs + routeMs - hardwareLatencyMs
+        // Remote players supply their own clock. Our session's latency need not
+        // describe their output (e.g. Spotify Connect playing on another device).
+        return globalOffsetMs + routeMs
     }
 
     public func lyricsCacheUsage() -> (count: Int, bytes: Int64) {
@@ -743,13 +740,18 @@ public final class AppCoordinator {
     private func startTicker() {
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
-                // Avoid 20 fps polling in the background.
-                let background = self?.inBackground == true
-                try? await Task.sleep(nanoseconds: background ? 200_000_000 : 50_000_000)
+                guard let delay = self?.tickInterval else { break }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { break }
                 guard let self else { break }
                 self.tickSync()
             }
         }
+    }
+
+    private var tickInterval: TimeInterval {
+        if inBackground { return 0.2 }
+        return SyncClockEngine.nextTick(document: lyrics, index: activeLineIndex, snapshot: snapshot,
+                                         offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs)
     }
 
     private func tickSync() {
