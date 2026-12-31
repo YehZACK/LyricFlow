@@ -638,9 +638,7 @@ private struct FeedbackView: View {
         .toolbarBackground(LFDesign.canvas, for: .navigationBar)
         .alert("無法開啟郵件 App", isPresented: $showMailFallbackAlert) {
             Button("複製信箱與診斷資訊") {
-                UIPasteboard.general.string = "\(supportEmail)
-
-\(diagnosticBody)"
+                UIPasteboard.general.string = "\(supportEmail)\n\n\(diagnosticBody)"
                 copiedNotice = "已複製信箱與診斷資訊，請貼上至您慣用的郵件 App 寄出。"
             }
             Button("取消", role: .cancel) {}
