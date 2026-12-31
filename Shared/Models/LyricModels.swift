@@ -74,6 +74,47 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
         self.isInstrumental = isInstrumental
     }
 
+    /// Classify the original words across the whole track, ignoring punctuation
+    /// and time codes. Kana and Hangul distinguish mixed Japanese/Korean lyrics.
+    var isChineseSong: Bool {
+        var han = 0, other = 0, kanaOrHangul = 0
+        var chineseLines = 0, writtenLines = 0
+        for line in lines {
+            var characters = 0, ideographs = 0
+            for scalar in line.text.unicodeScalars where CharacterSet.letters.contains(scalar) {
+                characters += 1
+                switch scalar.value {
+                case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x323AF:
+                    ideographs += 1
+                case 0x3040...0x30FF, 0xFF66...0xFF9F, 0xAC00...0xD7AF, 0x1100...0x11FF, 0x3130...0x318F:
+                    kanaOrHangul += 1
+                default: break
+                }
+            }
+            guard characters > 0 else { continue }
+            han += ideographs
+            other += characters - ideographs
+            writtenLines += 1
+            if ideographs * 2 >= characters { chineseLines += 1 }
+        }
+        guard han > 0, kanaOrHangul * 20 < han + other else { return false }
+        return han * 100 >= (han + other) * 35 || chineseLines * 2 > writtenLines
+    }
+
+    var originalIfChinese: Self {
+        guard isChineseSong, lines.contains(where: { $0.translatedText != nil }) else { return self }
+        var copy = self
+        for index in copy.lines.indices { copy.lines[index].translatedText = nil }
+        return copy
+    }
+
+    /// Decide from the whole song so intros and instrumental breaks keep the lyric view.
+    var hasDisplayableLyrics: Bool {
+        !isInstrumental && lines.contains { line in
+            !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     public static func instrumental(title: String, artist: String, duration: TimeInterval) -> LyricsDocument {
         LyricsDocument(
             id: "instrumental_\(title)_\(artist)",

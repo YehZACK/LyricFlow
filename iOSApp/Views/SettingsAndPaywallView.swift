@@ -1,3 +1,4 @@
+import WidgetKit
 import StoreKit
 import SwiftUI
 
@@ -8,9 +9,41 @@ struct SettingsAndPaywallView: View {
     @Binding var appearance: AppAppearance
     var embeddedInTab: Bool = false
 
+    @State private var widgetCheck = UUID()
+    @State private var widgetStatus = "點「檢查同步」確認桌面小工具能否讀取目前資料。"
+
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.12"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.30"
     }()
+
+    @MainActor private func checkWidget() async {
+        guard SharedStore.container != nil else { widgetStatus = SharedStore.unavailable; return }
+        widgetStatus = "正在檢查桌面小工具…"
+        let installed: Bool? = await withCheckedContinuation { reply in
+            WidgetCenter.shared.getCurrentConfigurations { result in
+                switch result {
+                case .success(let items): reply.resume(returning: items.contains { $0.kind == SharedStore.widgetKind })
+                case .failure: reply.resume(returning: nil)
+                }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        guard let installed else { widgetStatus = "無法查詢小工具，請稍後再試。"; return }
+        guard installed else {
+            widgetStatus = "尚未加入桌面。長按主畫面，點「編輯」→「加入小工具」，搜尋 AurisMUSIC。"
+            return
+        }
+        guard coordinator.refreshHomeWidget() else { widgetStatus = "無法寫入共享資料夾。"; return }
+        widgetStatus = "已送出更新，等待 iOS 執行小工具…"
+        for _ in 0..<20 {
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            if let revision = SharedStore.lastWrite?.revision, SharedStore.acknowledged(revision) {
+                widgetStatus = "已確認桌面小工具讀取資料。實際換句時間由 iOS 排程。"
+                return
+            }
+        }
+        widgetStatus = "資料已寫入，還沒收到小工具回覆。請回主畫面查看，若持續未更新，請檢查小工具簽署。"
+    }
 
     var body: some View {
         @Bindable var coord = coordinator
@@ -20,17 +53,12 @@ struct SettingsAndPaywallView: View {
                     settingsSection(title: "外觀") {
                         AppearancePicker(selection: $appearance)
                         Divider()
-                        VStack(alignment: .leading, spacing: 10) {
-                            Label("專輯封面", systemImage: "photo.on.rectangle")
-                                .font(.system(size: 16))
-                            CoverStylePicker()
-                                .pickerStyle(.segmented)
-                            Text("自動模式會依封面比例和四周的留白選擇版型，保留完整圖案。")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                        NavigationLink {
+                            RadioAppearanceView()
+                        } label: {
+                            settingsNavRow(title: "收音機配色", icon: "paintpalette.fill", iconBg: .indigo)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+                        .buttonStyle(.plain)
                     }
 
                     // 一般
@@ -40,16 +68,6 @@ struct SettingsAndPaywallView: View {
                                 .environment(coordinator)
                         } label: {
                             settingsNavRow(title: "一般設定", icon: "gearshape.fill", iconBg: Color(white: 0.40))
-                        }
-                        .buttonStyle(.plain)
-
-                        Divider()
-
-                        NavigationLink {
-                            DynamicIslandSettingsView()
-                                .environment(coordinator)
-                        } label: {
-                            settingsNavRow(title: "動態島＆鎖定畫面", icon: "capsule.inset.filled", iconBg: Color(red: 0.94, green: 0.25, blue: 0.46))
                         }
                         .buttonStyle(.plain)
                     }
@@ -64,9 +82,9 @@ struct SettingsAndPaywallView: View {
                             Spacer()
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                coordinator.refreshHomeWidget()
+                                widgetCheck = UUID()
                             } label: {
-                                Text("立即更新")
+                                Text("檢查同步")
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 1)
@@ -76,12 +94,31 @@ struct SettingsAndPaywallView: View {
                         .padding(.vertical, 10)
                         .padding(.horizontal, 16)
 
+                        Text(widgetStatus)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 12)
+                            .task(id: widgetCheck) { await checkWidget() }
+
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 7) {
+                            Toggle("鎖定畫面與動態島歌詞", isOn: $coord.liveEnabled)
+                            Text(coord.liveEnabled ? coord.liveStatus : "開啟一次即可記住。歌詞會顯示在鎖定畫面。")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            if coord.liveEnabled {
+                                Text("iOS 的「永遠允許」需由你選擇。背景暫停時可點歌詞回到 App 同步。")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
                         Divider()
 
                         Toggle(isOn: $coord.showTranslation) {
                             HStack(spacing: 13) {
                                 iconBadge(systemName: "character.book.closed.fill", color: LFDesign.accent)
-                                Text("自動繁中翻譯")
+                                Text("外語歌詞自動翻譯成繁中")
                                     .font(.system(size: 16, weight: .regular))
                                     .foregroundStyle(.primary)
                             }
@@ -159,10 +196,21 @@ struct SettingsAndPaywallView: View {
                             SettingsInfoPage(
                                 title: "常見問題",
                                 items: [
-                                    ("桌面小工具沒有顯示歌詞？", "長按主畫面空白處 → 左上角「編輯／＋」→ 搜尋 AurisMUSIC 加入小工具。若歌詞未即時更新，可在設定頁「顯示與小工具」點「立即更新」。"),
-                                    ("部分歌曲沒有中文翻譯？", "App 會優先匹配雙語翻譯，若歌曲較新或無翻譯資料，會自動呼叫繁中翻譯補齊。"),
-                                    ("歌詞時間有一點點快或慢？", "可前往「一般設定 → 全域歌詞延遲」微調藍牙耳機或 CarPlay 延遲（毫秒）。"),
-                                    ("為什麼星星不會同步到 Apple Music？", "Apple Music 寫入喜好項目需要付費開發者金鑰驗證，目前星星已改為橫向按鈕。")
+                                    ("沒有顯示歌詞或一直停在「等待播放」？", "請先確認「設定 → 連結音樂」選對了目前正在播放的來源（Apple Music／Spotify／識歌模式），並確認已允許音樂權限。若播放器剛啟動，可切換一次歌曲或重新開啟 App。"),
+                                    ("歌詞配錯歌，或抓到不對的版本？", "AurisMUSIC 會核對歌名、藝人、片長與 Live／Remix 等版本詞；若仍配錯，可在全螢幕播放器點選「歌詞錯誤，改看專輯」，或按「重新搜尋歌詞」重試。"),
+                                    ("為什麼部分歌曲沒有繁體中文翻譯？", "中文歌依整首歌判斷，預設只顯示原文、不重複翻譯。外語歌則會優先使用來源譯文，缺少時才補上繁中翻譯；若來源暫時無法連線，仍會正常顯示原文。「顯示繁體中文」只負責簡繁字形轉換，與翻譯開關分開。"),
+                                    ("找不到歌詞或純音樂會顯示什麼？", "找不到可靠歌詞、歌曲為純音樂或尚未載入時，播放器會自動改為經典大封面＋歌名／藝人與播放控制列，避免放錯歌詞或出現空白畫面。"),
+                                    ("歌詞時間有一點點快或慢？", "可在「一般設定 → 全域歌詞延遲」微調毫秒數，也可開啟「為 CarPlay 單獨設定延遲」。個別歌曲亦可在播放器內做 0.5 秒級微調。"),
+                                    ("Spotify 無法連線、斷開或無法控制進度？", "請至「設定 → 連結音樂 → 綁定 / 登入 Spotify 帳號」確認 Client ID 與 Redirect URI（lyricflow://spotify-callback）設定正確。部分 Spotify 遠端控制功能（例如跳轉進度）依帳號方案與裝置狀態而定。"),
+                                    ("識歌模式（Shazam）為什麼不能暫停或切歌？", "識歌模式僅透過麥克風辨識環境音樂並調整本機歌詞時間軸，無法遙控外部音源播放器；一般播放模式下則不會為了動畫開啟麥克風。"),
+                                    ("桌面小工具沒有顯示或沒跟著換句？", "請長按主畫面 → 左上角「編輯／＋」→ 搜尋 AurisMUSIC 加入小工具，再回設定頁「顯示與小工具 → 檢查同步」確認 App Group 資料寫入與讀取狀態。實際換句與動畫時機由 iOS WidgetKit 排程，系統可能會延遲或合併更新。"),
+                                    ("鎖定畫面與動態島歌詞中斷或過期？", "可在「顯示與小工具」開啟「鎖定畫面與動態島歌詞」（預設關閉，開啟後會記住）。目前為本機 ActivityKit 機制（無 APNs 伺服器），App 進入背景過久、系統節流或權限未設為「永遠允許」時可能暫停更新，點一下歌詞回 App 即可重新同步。"),
+                                    ("右上角的 ms 延遲與 MB/s 代表什麼？", "延遲（ms）是測試 LRCLIB 歌詞服務首頁的回應中位數（綠＜90、橘 90–219、紅≧220），不代表 5G 訊號強度。「全機估算 ↓ MB/s」包含裝置上所有 App 的下載流量，無法單獨拆出 Apple Music 或 Spotify 流量。"),
+                                    ("左上角橘色呼吸燈代表已經連上伺服器嗎？", "橘燈表示「目前正在播放且未判定離線」的同步狀態提示，並非伺服器的即時連線證明。外圈顏色代表音樂來源（Apple Music 珊瑚紅、Spotify 翡翠綠、Shazam 寶藍），收音機內的 CD 旋轉則代表播放中。"),
+                                    ("清除歌詞快取會刪掉偏好設定或本機歌詞嗎？", "不會。清除只會移除自動下載的歌詞快取，並顯示清除前後的空間大小；單曲時間微調、偏好設定與舊版匯入的本機歌詞都會保留。"),
+                                    ("為什麼主畫面是淺色，但全螢幕播放器還是深色？", "這是刻意設計：主頁與設定會跟隨系統／淺色／深色，而全螢幕播放器（經典封面與歌詞模式）固定深色，以保留封面取色與閱讀對比。"),
+                                    ("使用自簽工具（如 Sideloadly）安裝後小工具無效？", "重簽時主 App 與 Widget Extension 必須保留相同的 App Group（group.com.yehzack.lyricsflowz）與一致的憑證權限，否則兩者無法共用歌詞資料。"),
+                                    ("為什麼星星不會同步到 Apple Music？", "Apple Music 寫入喜好項目需要付費開發者金鑰驗證，目前星星僅作本機標記用途。")
                                 ]
                             )
                         } label: {
@@ -173,13 +221,8 @@ struct SettingsAndPaywallView: View {
                         Divider()
 
                         NavigationLink {
-                            SettingsInfoPage(
-                                title: "回饋",
-                                items: [
-                                    ("聯絡信箱", "yehzack0111@gmail.com"),
-                                    ("問題回報", "回報時可附上歌名與截圖，方便更快修正。")
-                                ]
-                            )
+                            FeedbackView(appVersion: appVersion)
+                                .environment(coordinator)
                         } label: {
                             settingsNavRow(title: "回饋", icon: "bubble.left.and.text.bubble.right.fill", iconBg: Color(red: 1.0, green: 0.58, blue: 0.0))
                         }
@@ -279,6 +322,16 @@ struct SettingsAndPaywallView: View {
 private struct GeneralSettingsDetailView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @State private var cacheAlertMessage: String?
+    @State private var cacheUsage: (count: Int, bytes: Int64) = (0, 0)
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        if bytes <= 0 { return "0 KB" }
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowedUnits = [.useBytes, .useKB, .useMB]
+        formatter.isAdaptive = true
+        return formatter.string(fromByteCount: bytes)
+    }
 
     var body: some View {
         @Bindable var coord = coordinator
@@ -375,25 +428,45 @@ private struct GeneralSettingsDetailView: View {
 
                 // Card 5: 清除歌詞快取
                 VStack(alignment: .leading, spacing: 6) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        let count = coordinator.clearLyricsCache()
-                        cacheAlertMessage = count > 0
-                            ? "已清除 \(count) 首歌曲的歌詞快取，將自動重新下載最新歌詞。"
-                            : "目前已無自動快取的歌詞文件。"
-                    } label: {
-                        Text("清除歌詞快取")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(LFDesign.tabActiveTint)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 18)
-                            .contentShape(Rectangle())
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("目前快取佔用")
+                                .font(.system(size: 14, weight: .regular))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(formatBytes(cacheUsage.bytes))（\(cacheUsage.count) 首）")
+                                .font(.system(size: 14, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.top, 12)
+                        .padding(.bottom, 10)
+                        .padding(.horizontal, 18)
+
+                        Divider()
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            let cleared = coordinator.clearLyricsCacheWithSize()
+                            cacheUsage = coordinator.lyricsCacheUsage()
+                            if cleared.count > 0 {
+                                cacheAlertMessage = "已清除 \(cleared.count) 首歌曲的歌詞快取，共釋放 \(formatBytes(cleared.bytes))。之後播放時將自動重新下載最新歌詞。"
+                            } else {
+                                cacheAlertMessage = "目前已無自動快取的歌詞文件（釋放 0 KB）。"
+                            }
+                        } label: {
+                            Text("清除歌詞快取")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(LFDesign.tabActiveTint)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 14)
+                                .padding(.horizontal, 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                     .background(cardBackground)
 
-                    footerText("保留本機匯入的歌詞、單曲時間微調與偏好設定")
+                    footerText("保留舊版本機歌詞、單曲時間微調與偏好設定")
                 }
             }
             .padding(.horizontal, 18)
@@ -404,6 +477,9 @@ private struct GeneralSettingsDetailView: View {
         .navigationTitle("一般設定")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(LFDesign.canvas, for: .navigationBar)
+        .onAppear {
+            cacheUsage = coordinator.lyricsCacheUsage()
+        }
         .alert("清除歌詞快取", isPresented: Binding(
             get: { cacheAlertMessage != nil },
             set: { if !$0 { cacheAlertMessage = nil } }
@@ -425,6 +501,152 @@ private struct GeneralSettingsDetailView: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .lineSpacing(2)
+    }
+}
+
+private struct FeedbackView: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.openURL) private var openURL
+    let appVersion: String
+
+    private let supportEmail = "yehzack0111@gmail.com"
+    @State private var showMailFallbackAlert = false
+    @State private var copiedNotice: String?
+
+    private var buildNumber: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "-"
+    }
+
+    private var diagnosticBody: String {
+        let iosVersion = UIDevice.current.systemVersion
+        let deviceModel = UIDevice.current.model
+        let sourceName = coordinator.selectedSource.rawValue
+        let trackLine: String
+        if let snap = coordinator.snapshot, !snap.title.isEmpty {
+            trackLine = "\(snap.title) - \(snap.artist)"
+        } else {
+            trackLine = "（無播放中曲目）"
+        }
+        return """
+        請在此描述您遇到的問題（可附上截圖或錄影）：
+
+
+        --------------------
+        版本：AurisMUSIC v\(appVersion) (Build \(buildNumber))
+        系統：iOS \(iosVersion)（\(deviceModel)）
+        目前來源：\(sourceName)
+        目前曲目：\(trackLine)
+        """
+    }
+
+    private func composeReportEmail() {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = supportEmail
+        components.queryItems = [
+            URLQueryItem(name: "subject", value: "[AurisMUSIC v\(appVersion)] 問題回報"),
+            URLQueryItem(name: "body", value: diagnosticBody)
+        ]
+        guard let url = components.url else {
+            showMailFallbackAlert = true
+            return
+        }
+        openURL(url) { accepted in
+            if !accepted {
+                showMailFallbackAlert = true
+            }
+        }
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    UIPasteboard.general.string = supportEmail
+                    copiedNotice = "已複製信箱地址：\(supportEmail)"
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("聯絡信箱")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        HStack {
+                            Text(supportEmail)
+                                .font(.system(size: 14))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(LFDesign.surface)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    composeReportEmail()
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Label("問題回報", systemImage: "envelope.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(LFDesign.tabActiveTint)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(LFDesign.tabActiveTint)
+                        }
+                        Text("點一下會自動開啟郵件畫面，並帶入版本與目前播放資訊，回報時可再附上歌名與截圖。")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(3)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(LFDesign.surface)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if let copiedNotice {
+                    Text(copiedNotice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+            .padding(.bottom, 32)
+        }
+        .background(LFDesign.canvas.ignoresSafeArea())
+        .navigationTitle("回饋")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(LFDesign.canvas, for: .navigationBar)
+        .alert("無法開啟郵件 App", isPresented: $showMailFallbackAlert) {
+            Button("複製信箱與診斷資訊") {
+                UIPasteboard.general.string = "\(supportEmail)
+
+\(diagnosticBody)"
+                copiedNotice = "已複製信箱與診斷資訊，請貼上至您慣用的郵件 App 寄出。"
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("這台裝置尚未設定預設郵件 App，是否複製聯絡信箱（\(supportEmail)）與診斷資訊？")
+        }
     }
 }
 
@@ -571,7 +793,6 @@ private struct SpotifyConnectView: View {
                             do {
                                 try await coordinator.spotify.authorize()
                                 coordinator.switchSource(to: .spotify)
-                                coordinator.spotify.startPolling()
                                 statusText = "綁定成功！已自動切換至 Spotify 同步。"
                             } catch {
                                 statusText = "授權未完成：\(error.localizedDescription)"
@@ -624,214 +845,6 @@ private struct SpotifyConnectView: View {
         .toolbarBackground(LFDesign.canvas, for: .navigationBar)
         .onAppear {
             clientIDInput = coordinator.spotify.clientID
-        }
-    }
-}
-
-private struct DynamicIslandSettingsView: View {
-    @Environment(AppCoordinator.self) private var coordinator
-
-    var body: some View {
-        @Bindable var coord = coordinator
-        let accent: Color = coordinator.islandUseArtworkColor ? coordinator.artworkPalette.accent : Color(red: 0.94, green: 0.25, blue: 0.46)
-        let index = coordinator.activeLineIndex ?? -1
-        let lines = coordinator.lyrics?.lines ?? []
-        let previous = lines.indices.contains(index - 1) ? lines[index - 1] : nil
-        let line = lines.indices.contains(index) ? lines[index] : nil
-        let next = lines.indices.contains(index + 1) ? lines[index + 1] : nil
-        let text = line?.text ?? "跟著音樂，讓每一句歌詞輕輕滑過"
-        let layout = IslandMarquee(text: text, widthMode: coordinator.islandWidthMode,
-                                    fontMode: coordinator.islandFontSize)
-        let translated = coordinator.lockScreenShowTranslation
-
-        return ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
-                TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
-                    let position = coordinator.snapshot?.currentPosition(
-                        at: timeline.date,
-                        offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
-                    ) ?? 0
-                    let elapsed = line.map { position - $0.startTime }
-                        ?? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6)
-                    let duration = line.map { $0.endTime - $0.startTime } ?? 6
-                    let step = layout.step(elapsed: elapsed, duration: duration)
-                    let page = layout.page(step)
-                    HStack(spacing: 0) {
-                        IslandSegment(text: page.leading, layout: layout, color: coordinator.islandUseArtworkColor ? accent : .white)
-                            .frame(width: layout.width)
-                        Color.clear.frame(width: 98, height: 18)
-                        if layout.wide {
-                            IslandSegment(text: page.trailing, layout: layout, color: coordinator.islandUseArtworkColor ? accent : .white)
-                                .frame(width: layout.width)
-                        }
-                    }
-                    .animation(.easeInOut(duration: 0.35), value: step)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(.black, in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
-
-                LockLyricCard(
-                    previous: previous?.text,
-                    previousTranslation: translated ? previous?.translatedText : nil,
-                    current: text,
-                    translation: translated ? line?.translatedText : nil,
-                    next: next?.text,
-                    fontSize: previewLockFont,
-                    tint: coordinator.islandUseArtworkColor ? accent : nil
-                )
-                .background(
-                    LinearGradient(colors: [accent.opacity(0.38), Color.black.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-                )
-                .background(Color(white: 0.14), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-
-                // Master Toggle
-                VStack(spacing: 0) {
-                    Toggle(isOn: Binding(
-                        get: { coordinator.liveActivityEnabled },
-                        set: { coordinator.toggleLiveActivity($0) }
-                    )) {
-                        Text("啟用動態島＆鎖定畫面歌詞")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                    }
-                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-
-                    Divider()
-
-                    Toggle(isOn: $coord.lockScreenShowTranslation) {
-                        Text("顯示翻譯 (如有)")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                    }
-                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-
-                    Divider()
-
-                    Toggle(isOn: $coord.lockScreenOnly) {
-                        Text("僅限顯示鎖定畫面（隱藏動態島）")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                    }
-                    .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-
-                    Divider()
-
-                    HStack {
-                        Text("自動關閉")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Picker("", selection: $coord.liveActivityAutoCloseSeconds) {
-                            Text("不自動關閉").tag(0)
-                            Text("60 秒後").tag(60)
-                            Text("3 分鐘後").tag(180)
-                            Text("5 分鐘後").tag(300)
-                        }
-                        .pickerStyle(.menu)
-                        .tint(LFDesign.tabActiveTint)
-                    }
-                    .padding(.vertical, 9)
-                    .padding(.horizontal, 16)
-                }
-                .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-
-                // 動態島設置
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("動態島設置")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 14)
-
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text("歌詞顯示長度")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Picker("", selection: $coord.islandWidthMode) {
-                                Text("標準").tag("standard")
-                                Text("最長").tag("max")
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 140)
-                        }
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-
-                        Divider()
-
-                        HStack {
-                            Text("動態島字體")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Picker("", selection: $coord.islandFontSize) {
-                                Text("小").tag("small")
-                                Text("標準").tag("standard")
-                                Text("大").tag("large")
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 170)
-                        }
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-
-                        Divider()
-
-                        Toggle(isOn: $coord.islandUseArtworkColor) {
-                            Text("歌詞使用封面顏色")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                        }
-                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
-
-                        Divider()
-
-                        Toggle(isOn: $coord.islandShowTranslation) {
-                            Text("展開動態島時顯示翻譯")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.primary)
-                        }
-                        .tint(Color(red: 0.19, green: 0.82, blue: 0.35))
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
-                    }
-                    .lfGlassCard(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                }
-
-                Text("標準模式在鏡頭左側顯示歌詞，最長模式會延伸至右側。長句會分段滑入。實際寬度、動畫和背景更新頻率由 iOS 決定。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 12)
-            .padding(.bottom, 32)
-        }
-        .background(LFDesign.canvas.ignoresSafeArea())
-        .navigationTitle("動態島＆鎖定畫面")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(LFDesign.canvas, for: .navigationBar)
-    }
-
-    private var previewLockFont: CGFloat {
-        switch coordinator.islandFontSize {
-        case "small": return 15
-        case "large": return 20
-        default: return 17
         }
     }
 }

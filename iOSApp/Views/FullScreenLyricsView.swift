@@ -3,7 +3,33 @@ import AVKit
 import MediaPlayer
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
+
+private struct PlayerHiddenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var playerLayerHidden: Bool {
+        get { self[PlayerHiddenKey.self] }
+        set { self[PlayerHiddenKey.self] = newValue }
+    }
+}
+
+@Observable private final class PlayerPull {
+    var distance: CGFloat = 0
+}
+
+// Only the outer transform reads the continuous drag value.
+private struct PlayerPullTransform: ViewModifier {
+    let pull: PlayerPull
+    func body(content: Content) -> some View {
+        let offset = pull.distance
+        let radius = min(38, offset * 0.45)
+        content.clipShape(UnevenRoundedRectangle(topLeadingRadius: radius,
+            bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: radius, style: .continuous))
+            .offset(y: offset)
+    }
+}
 
 /// Synced lyrics and artwork share one player and one selected music source.
 struct FullScreenLyricsView: View {
@@ -11,9 +37,10 @@ struct FullScreenLyricsView: View {
     // The presenting dashboard supplies its resolved appearance. Keep it separate
     // from the temporary dark presentation used by the album-colored lyrics.
     let appScheme: ColorScheme
+    var usesSystemZoom = false
 
     private var coverLayout: CoverLayout { coordinator.artworkPalette.coverLayout }
-    private var resolvedCoverStyle: CoverStyle { coverLayout.resolved(coverStyle) }
+    private var resolvedCoverStyle: CoverStyle { .classic }
 
     private func paperColor(_ rgb: CoverLayout.RGB, strength: Double = 1) -> Color {
         Color(red: Double(rgb.red) * strength / 255,
@@ -34,26 +61,31 @@ struct FullScreenLyricsView: View {
 
     @State private var baseFontSize: CGFloat = 31
     @State private var showControls: Bool = true
-    @State private var dragDismissOffset: CGFloat = 0
+    @State private var pull = PlayerPull()
+    @GestureState private var browsingDrag = false
+    @Environment(\.scenePhase) private var playerPhase
+    private var modeAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.39, extraBounce: 0)
+    }
     @State private var controlsAutoHideTask: Task<Void, Never>?
     @State private var isUserScrollingLyrics: Bool = false
     @State private var scrollIdleTask: Task<Void, Never>?
     @State private var showQueueSheet: Bool = false
-    @State private var showLyricsMode: Bool = true
+    @State private var prefersLyrics = true
+    private var hasLyrics: Bool {
+        !coordinator.isMarkedInstrumental && coordinator.lyrics?.hasDisplayableLyrics == true
+    }
+    private var showLyricsMode: Bool { prefersLyrics && hasLyrics }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @AppStorage(CoverStyle.storageKey) private var coverStyle: CoverStyle = .automatic
-    @State private var pickingLyrics = false
     @State private var importTarget: PlaybackSnapshot?
     @State private var importMessage: String?
     @State private var confirmingRemoval = false
-    @State private var importing = false
 
     var body: some View {
         GeometryReader { safeGeo in
             let isLandscape = safeGeo.size.width > safeGeo.size.height
-            // Landscape always shows lyrics, even when rotating from the cover.
-            let displaysLyrics = isLandscape || showLyricsMode
+            let displaysLyrics = isLandscape ? hasLyrics : showLyricsMode
             // Both lyrics and cover player stay fixed dark so light/dark system appearance never washes out the player.
             let scheme: ColorScheme = .dark
 
@@ -78,11 +110,11 @@ struct FullScreenLyricsView: View {
                     }
                 } else {
                     // Upper stage switches smoothly while the bottom dock stays 100% stationary (matches Apple Music Video 2)
-                    Group {
-                        if showLyricsMode {
+                    ZStack(alignment: .top) {
+                        if hasLyrics {
                             VStack(spacing: 0) {
                                 topHeaderBar(isLandscape: false)
-                                lyricsScrollCanvas
+                                lyricsScrollCanvas(visible: showLyricsMode)
                                     .mask(
                                         LinearGradient(
                                             stops: showControls
@@ -93,7 +125,8 @@ struct FullScreenLyricsView: View {
                                                 ]
                                                 : [
                                                     .init(color: .black, location: 0.0),
-                                                    .init(color: .black, location: 0.90),
+                                                    .init(color: .black, location: 0.68),
+                                                    .init(color: .clear, location: isUserScrollingLyrics ? 0.98 : 0.84),
                                                     .init(color: .clear, location: 1.0)
                                                 ],
                                             startPoint: .top,
@@ -118,8 +151,14 @@ struct FullScreenLyricsView: View {
                                             }
                                     )
                             }
-                            .transition(.opacity.combined(with: .offset(y: 12)))
-                        } else {
+                            .environment(\.playerLayerHidden, !showLyricsMode || playerPhase != .active)
+                            .opacity(showLyricsMode ? 1 : 0)
+                            .offset(y: showLyricsMode || reduceMotion ? 0 : 10)
+                            .allowsHitTesting(showLyricsMode)
+                            .accessibilityHidden(!showLyricsMode)
+                            .transition(.opacity)
+                        }
+                        if !showLyricsMode {
                             artworkNowPlayingHeaderOnly(size: safeGeo.size, bottomClearance: dockReservedHeight)
                                 .transition(.opacity)
                         }
@@ -174,16 +213,8 @@ struct FullScreenLyricsView: View {
                 .padding(.trailing, safeGeo.safeAreaInsets.trailing)
             }
             .frame(width: fullWidth, height: fullHeight)
-            .clipShape(
-                UnevenRoundedRectangle(
-                    topLeadingRadius: dragDismissOffset > 0.5 ? min(38, dragDismissOffset * 0.45) : 0,
-                    bottomLeadingRadius: 0,
-                    bottomTrailingRadius: 0,
-                    topTrailingRadius: dragDismissOffset > 0.5 ? min(38, dragDismissOffset * 0.45) : 0,
-                    style: .continuous
-                )
-            )
-            .offset(x: -safeGeo.safeAreaInsets.leading, y: -safeGeo.safeAreaInsets.top + dragDismissOffset)
+            .modifier(PlayerPullTransform(pull: pull))
+            .offset(x: -safeGeo.safeAreaInsets.leading, y: -safeGeo.safeAreaInsets.top)
             .environment(\.colorScheme, scheme)
             .preferredColorScheme(scheme)
         }
@@ -192,26 +223,23 @@ struct FullScreenLyricsView: View {
             coordinator.refreshAppleMusicPlaybackModes()
             resetControlsAutoHideTimer()
         }
+        .onChange(of: hasLyrics) { _, available in
+            controlsAutoHideTask?.cancel()
+            showControls = true
+            if available { resetControlsAutoHideTimer() }
+        }
         .onDisappear {
             controlsAutoHideTask?.cancel()
             controlsAutoHideTask = nil
             scrollIdleTask?.cancel()
             scrollIdleTask = nil
         }
-        .fileImporter(isPresented: $pickingLyrics, allowedContentTypes: lyricTypes) { result in
-            guard let target = importTarget else { return }
-            switch result {
-            case .failure(let error): importMessage = error.localizedDescription
-            case .success(let url):
-                importing = true
-                Task { @MainActor in
-                    defer { importing = false }
-                    do {
-                        try await coordinator.importLocalLyricFile(url: url, for: target)
-                        importMessage = "已儲存〈\(target.title)〉的本機歌詞。清除快取時會保留這份歌詞。"
-                    } catch { importMessage = error.localizedDescription }
-                }
-            }
+        .alert("Spotify 播放控制", isPresented: Binding(
+            get: { coordinator.seekError != nil }, set: { if !$0 { coordinator.seekError = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(coordinator.seekError ?? "")
         }
         .alert("本機歌詞", isPresented: Binding(
             get: { importMessage != nil }, set: { if !$0 { importMessage = nil } }
@@ -246,28 +274,33 @@ struct FullScreenLyricsView: View {
 
     }
 
-    private var lyricTypes: [UTType] {
-        let customTypes = ["lrc", "ttml"].compactMap { UTType(filenameExtension: $0) }
-        return [UTType.plainText, UTType.xml] + customTypes
-    }
-
-    @ViewBuilder private var fileMenu: some View {
-        Button(coordinator.usingImportedLyrics ? "替換本機歌詞" : "匯入歌詞（LRC / TTML）",
-               systemImage: "doc.badge.plus") {
-            importTarget = coordinator.snapshot
-            pickingLyrics = true
-        }
-        .disabled(coordinator.snapshot == nil || importing)
+    // Previous installations may have saved a local copy. Offer removal only.
+    @ViewBuilder private var savedCopyMenu: some View {
         if coordinator.usingImportedLyrics {
             Button("移除本機歌詞", systemImage: "trash", role: .destructive) {
                 importTarget = coordinator.snapshot
                 confirmingRemoval = true
             }
-            .disabled(importing)
+            Divider()
         }
     }
 
-    private var searchLyricsButton: some View {
+    @ViewBuilder private var searchLyricsButton: some View {
+        if coordinator.prefersCoverForTrack {
+            Button("恢復這首歌的歌詞配對", systemImage: "arrow.counterclockwise") {
+                coordinator.setCoverOnly(false)
+            }
+        } else {
+            if hasLyrics {
+                Button("歌詞錯誤，改看專輯", systemImage: "exclamationmark.bubble") {
+                    coordinator.setCoverOnly(true)
+                }
+            }
+            retryLyricsButton
+        }
+    }
+
+    private var retryLyricsButton: some View {
         Button("重新搜尋歌詞", systemImage: "arrow.clockwise") {
             guard let snap = coordinator.snapshot else { return }
             Task {
@@ -278,14 +311,16 @@ struct FullScreenLyricsView: View {
                 coordinator.selectCandidateLyric(first)
             }
         }
-        .disabled(coordinator.usingImportedLyrics || importing)
+        .disabled(coordinator.usingImportedLyrics)
     }
 
     private func switchPlayerMode() {
+        guard hasLyrics else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         controlsAutoHideTask?.cancel()
-        withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.46, dampingFraction: 0.84)) {
-            showLyricsMode.toggle()
+        scrollIdleTask?.cancel()
+        withAnimation(modeAnimation) {
+            prefersLyrics.toggle()
             showControls = true
         }
         if showLyricsMode { resetControlsAutoHideTimer() }
@@ -308,7 +343,7 @@ struct FullScreenLyricsView: View {
 
     private func resetControlsAutoHideTimer() {
         controlsAutoHideTask?.cancel()
-        guard !voiceOver else { return }
+        guard hasLyrics, !voiceOver else { return }
         controlsAutoHideTask = Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
@@ -332,7 +367,10 @@ struct FullScreenLyricsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .gesture(pullToDismissGesture(isLandscape: isLandscape))
+                .gesture(pullToDismissGesture(isLandscape: isLandscape), including: usesSystemZoom && !isLandscape ? .subviews : .all)
+                .onTapGesture { dismissLyrics(wasLandscape: isLandscape) }
+                .accessibilityLabel("回到首頁")
+                .accessibilityAddTraits(.isButton)
 
             }
             .frame(height: isLandscape ? 24 : 22)
@@ -359,22 +397,19 @@ struct FullScreenLyricsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    // Live Apple Music-style animated 6-bar audio waveform + More menu
+                    // Local spectrum or streaming timing visualization
                     HStack(spacing: 4) {
-                        AppleMusicAudioWaveformView(
+                        AlbumPlaybackBars(
                             snapshot: coordinator.snapshot,
                             lyrics: coordinator.lyrics,
                             activeLineIndex: coordinator.activeLineIndex,
-                            offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs,
-                            palette: coordinator.artworkPalette
+                            offsetMs: coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
                         )
-                        .frame(width: 38, height: 40)
-                        .accessibilityLabel(coordinator.snapshot?.isPlaying == true ? "正在播放音訊" : "已暫停")
+                        .frame(width: 30, height: 40)
 
                         // More / Lyric Source Switcher, Font Size & Close Menu
                         Menu {
-                            fileMenu
-                            Divider()
+                            savedCopyMenu
                             Button("切換橫向模式", systemImage: "rectangle.landscape.rotate") {
                                 toggleOrientation(currentlyLandscape: false)
                             }
@@ -393,12 +428,14 @@ struct FullScreenLyricsView: View {
                                 }
                             }
                             Divider()
-                            Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    coordinator.showTranslation.toggle()
+                            if coordinator.canTranslate {
+                                Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        coordinator.showTranslation.toggle()
+                                    }
                                 }
+                                Divider()
                             }
-                            Divider()
                             Button("小字") { baseFontSize = 23 }
                             Button("標準") { baseFontSize = 28 }
                             Button("大字") { baseFontSize = 33 }
@@ -421,32 +458,31 @@ struct FullScreenLyricsView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 8)
                 .contentShape(Rectangle())
-                .simultaneousGesture(pullToDismissGesture(isLandscape: false))
+                .simultaneousGesture(pullToDismissGesture(isLandscape: false), including: usesSystemZoom ? .subviews : .all)
             }
         }
     }
 
-    /// Unified silky pull-to-dismiss gesture shared across the gray grabber bar & song-title band.
+    /// Only the grabber, header and cover stage participate. Sliders and lyric scrolling stay independent.
     private func pullToDismissGesture(isLandscape: Bool) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .onChanged { value in
                 let dy = value.translation.height
-                if dy >= 0 {
-                    // Direct 1:1 follow with slight soft damping on very long pulls
-                    dragDismissOffset = dy <= 220 ? dy : 220 + (dy - 220) * 0.35
-                } else {
-                    dragDismissOffset = max(-10, dy * 0.12)
+                guard dy > 0, dy > abs(value.translation.width) else {
+                    pull.distance = 0
+                    return
                 }
+                pull.distance = dy <= 220 ? dy : 220 + (dy - 220) * 0.35
             }
             .onEnded { value in
                 let dy = value.translation.height
                 let predicted = value.predictedEndTranslation.height
-                if dy > 95 || predicted > 180 {
+                if dy > abs(value.translation.width), dy >= 18, (dy >= 80 || predicted >= 170) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     dismissLyrics(wasLandscape: isLandscape)
                 } else {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                        dragDismissOffset = 0
+                        pull.distance = 0
                     }
                 }
             }
@@ -458,12 +494,13 @@ struct FullScreenLyricsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, 8)
             .padding(.bottom, 14)
-            .allowsHitTesting(false)
+            // The animated cover floats above this surface and passes touches through.
+            .contentShape(Rectangle())
+            .gesture(pullToDismissGesture(isLandscape: false), including: usesSystemZoom ? .subviews : .all)
             .accessibilityHidden(true)
     }
 
     /// Single persistent album artwork view shared by both Portrait Cover & Lyrics modes.
-    /// Guarantees ZERO doubling/ghosting because SwiftUI animates one view's frame, position, scale & shadow.
     private func portraitHeroArtwork(safeSize: CGSize, dockReservedHeight: CGFloat) -> some View {
         let isPlaying = coordinator.snapshot?.isPlaying == true
         let headerRowY: CGFloat = 25 + 4 + 4 + 35 // grabber(25) + VStack spacing(4) + top pad(4) + half thumb(35)
@@ -473,11 +510,19 @@ struct FullScreenLyricsView: View {
         let coverTopY: CGFloat = 21 + 8           // grabber(21) + coverStage top pad(8)
         let coverFooterHeight: CGFloat = 64       // title/artist/ellipsis(52) + bottom pad(12)
         let stageH = max(180, safeSize.height - dockReservedHeight - coverFooterHeight - coverTopY - 14)
-        let coverArtSize = max(180, min(safeSize.width - 52, stageH - 16))
+        let coverArtSize = coverLayout.fittedSize(
+            in: CGSize(width: safeSize.width, height: max(1, stageH - 16)),
+            style: resolvedCoverStyle
+        )
+        let seamless = !showLyricsMode && resolvedCoverStyle == .immersive
         let coverCenterX = safeSize.width / 2
         let coverCenterY = coverTopY + stageH / 2
 
-        let targetSize = showLyricsMode ? headerThumbSize : coverArtSize
+        // Square artwork keeps the same layout size. Only its transform travels.
+        // Portrait artwork retains the original fit-to-square crop behavior.
+        let geometry = CoverTransition(size: coverArtSize, thumbnail: headerThumbSize, showingLyrics: showLyricsMode)
+        let targetSize = geometry.canvas
+        let thumbScale = geometry.scale
         let targetX = showLyricsMode ? headerThumbX : coverCenterX
         let targetY = showLyricsMode ? headerRowY : coverCenterY
         let targetScale: CGFloat = (!showLyricsMode && !reduceMotion && !isPlaying) ? 0.84 : 1.0
@@ -494,22 +539,34 @@ struct FullScreenLyricsView: View {
                 if let image = coordinator.artworkImage {
                     Image(uiImage: image)
                         .resizable()
-                        .aspectRatio(contentMode: .fill)
+                        .aspectRatio(contentMode: geometry.crop ? .fill : .fit)
                 } else {
                     placeholderArtwork
                 }
             }
-            .frame(width: targetSize, height: targetSize)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .shadow(color: .black.opacity(targetShadowOpacity), radius: targetShadowRadius, x: 0, y: targetShadowY)
-            .scaleEffect(targetScale)
+            .frame(width: targetSize.width, height: targetSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: seamless ? 0 : 12 / thumbScale, style: .continuous))
+            .mask {
+                // Feather only the outer paper margin; preserve titles and subject.
+                if seamless && coverLayout.edge != nil {
+                    LinearGradient(stops: edgeStops, startPoint: .top, endPoint: .bottom)
+                        .mask(LinearGradient(stops: edgeStops, startPoint: .leading, endPoint: .trailing))
+                } else {
+                    Color.white
+                }
+            }
+            .shadow(color: .black.opacity(seamless ? 0 : targetShadowOpacity), radius: targetShadowRadius, x: 0, y: targetShadowY)
+            .scaleEffect(targetScale * thumbScale)
+            .frame(width: showLyricsMode ? headerThumbSize : coverArtSize.width,
+                   height: showLyricsMode ? headerThumbSize : coverArtSize.height)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .allowsHitTesting(showLyricsMode)
         .accessibilityLabel(showLyricsMode ? "顯示專輯封面" : "專輯封面")
         .position(x: targetX, y: targetY)
         .animation(
-            reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.48, dampingFraction: 0.84),
+            modeAnimation,
             value: showLyricsMode
         )
         .animation(
@@ -533,7 +590,10 @@ struct FullScreenLyricsView: View {
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
-                .gesture(pullToDismissGesture(isLandscape: false))
+                .gesture(pullToDismissGesture(isLandscape: false), including: usesSystemZoom ? .subviews : .all)
+                .onTapGesture { dismissLyrics(wasLandscape: false) }
+                .accessibilityLabel("回到首頁")
+                .accessibilityAddTraits(.isButton)
 
             coverStage
 
@@ -557,10 +617,12 @@ struct FullScreenLyricsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Menu {
-                    fileMenu
-                    Divider()
-                    Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
-                        coordinator.showTranslation.toggle()
+                    savedCopyMenu
+                    searchLyricsButton
+                    if coordinator.canTranslate {
+                        Button(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯", systemImage: "captions.bubble") {
+                            coordinator.showTranslation.toggle()
+                        }
                     }
                     Button("切換橫向模式", systemImage: "rectangle.landscape.rotate") {
                         toggleOrientation(currentlyLandscape: false)
@@ -652,8 +714,7 @@ struct FullScreenLyricsView: View {
                         .accessibilityLabel("切回直向模式")
 
                         Menu {
-                            fileMenu
-                            Divider()
+                            savedCopyMenu
                             Button("切回直向模式", systemImage: "rectangle.portrait.rotate") {
                                 toggleOrientation(currentlyLandscape: true)
                             }
@@ -694,7 +755,7 @@ struct FullScreenLyricsView: View {
 
                 // Lyrics canvas with smooth top/bottom fade & tap-to-reveal floating control bar
                 ZStack(alignment: .bottom) {
-                    lyricsScrollCanvas
+                    lyricsScrollCanvas(visible: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .mask {
                             LinearGradient(
@@ -709,7 +770,8 @@ struct FullScreenLyricsView: View {
                                     : [
                                         .init(color: .clear, location: 0.0),
                                         .init(color: .black, location: 0.06),
-                                        .init(color: .black, location: 0.84),
+                                        .init(color: .black, location: 0.72),
+                                        .init(color: .clear, location: isUserScrollingLyrics ? 0.98 : 0.90),
                                         .init(color: .clear, location: 1.0)
                                     ],
                                 startPoint: .top,
@@ -727,7 +789,7 @@ struct FullScreenLyricsView: View {
                             }
                         }
 
-                    if showControls {
+                    if !hasLyrics || showControls {
                         VStack(spacing: 12) {
                             if let snap = coordinator.snapshot, snap.duration > 0 {
                                 PlaybackProgressBar(
@@ -741,31 +803,33 @@ struct FullScreenLyricsView: View {
                             }
 
                             HStack(spacing: 16) {
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                                        coord.showTranslation.toggle()
-                                    }
-                                    resetControlsAutoHideTimer()
-                                } label: {
-                                    Group {
-                                        if #available(iOS 17.4, *) {
-                                            Image(systemName: "translate")
-                                                .font(.system(size: 16, weight: .semibold))
-                                        } else {
-                                            Image(systemName: coord.showTranslation ? "captions.bubble.fill" : "captions.bubble")
-                                                .font(.system(size: 16, weight: .semibold))
+                                if coordinator.canTranslate {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                                            coord.showTranslation.toggle()
                                         }
+                                        resetControlsAutoHideTimer()
+                                    } label: {
+                                        Group {
+                                            if #available(iOS 17.4, *) {
+                                                Image(systemName: "translate")
+                                                    .font(.system(size: 16, weight: .semibold))
+                                            } else {
+                                                Image(systemName: coord.showTranslation ? "captions.bubble.fill" : "captions.bubble")
+                                                    .font(.system(size: 16, weight: .semibold))
+                                            }
+                                        }
+                                        .foregroundStyle(coord.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.92))
+                                        .frame(width: 40, height: 40)
+                                        .background(
+                                            Circle()
+                                                .fill(coord.showTranslation ? Color.white.opacity(0.92) : Color.white.opacity(0.16))
+                                        )
+                                        .contentShape(Circle())
                                     }
-                                    .foregroundStyle(coord.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.92))
-                                    .frame(width: 40, height: 40)
-                                    .background(
-                                        Circle()
-                                            .fill(coord.showTranslation ? Color.white.opacity(0.92) : Color.white.opacity(0.16))
-                                    )
-                                    .contentShape(Circle())
+                                    .buttonStyle(AppleMusicCircleButtonStyle())
                                 }
-                                .buttonStyle(AppleMusicCircleButtonStyle())
 
                                 Spacer(minLength: 4)
 
@@ -860,15 +924,14 @@ struct FullScreenLyricsView: View {
         if wasLandscape, let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
         }
+        controlsAutoHideTask?.cancel()
+        scrollIdleTask?.cancel()
         dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            dragDismissOffset = 0
-        }
     }
 
     @ViewBuilder
     private func albumColorBackdrop(size: CGSize, displaysLyrics: Bool) -> some View {
-        let moving = !reduceMotion && coordinator.snapshot?.isPlaying == true
+        let moving = playerPhase == .active && !reduceMotion && coordinator.snapshot?.isPlaying == true
         ZStack {
             AlbumLyricBackground(
                 artwork: coordinator.blurredArtworkImage,
@@ -876,13 +939,26 @@ struct FullScreenLyricsView: View {
                 size: size,
                 moving: moving
             )
+            if !displaysLyrics && resolvedCoverStyle == .immersive {
+                if let edge = coverLayout.edge {
+                    paperColor(edge)
+                }
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .clear, location: 0.40),
+                    .init(color: playerBase, location: 0.61),
+                    .init(color: .black.opacity(0.75), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.clear, .black.opacity(0.42), .black.opacity(0.60)],
+                               startPoint: UnitPoint(x: 0.5, y: 0.37), endPoint: .bottom)
+            }
         }
     }
 
     // MARK: - Immersive Scrolling Lyrics Canvas
-    private var lyricsScrollCanvas: some View {
+    private func lyricsScrollCanvas(visible: Bool) -> some View {
         Group {
-            if let doc = coordinator.lyrics, !doc.lines.isEmpty {
+            if hasLyrics, let doc = coordinator.lyrics {
                 let totalOffsetMs = coordinator.trackOffsetMs + coordinator.effectiveGlobalAndRouteOffsetMs
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
@@ -901,46 +977,49 @@ struct FullScreenLyricsView: View {
                                 .id(-1)
                             }
 
-                            ForEach(Array(doc.lines.enumerated()), id: \.element.id) { idx, line in
-                                BeautifulLyricRow(
-                                    line: line,
-                                    index: idx,
-                                    activeIndex: coordinator.activeLineIndex,
-                                    snapshot: coordinator.snapshot,
-                                    offsetMs: totalOffsetMs,
-                                    baseFontSize: baseFontSize,
-                                    showTranslation: coordinator.showTranslation,
-                                    isBrowsing: isUserScrollingLyrics,
-                                    disableWordByWord: coordinator.disableWordByWord,
-                                    convertToTraditional: coordinator.convertSimplifiedToTraditional
-                                )
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    scrollIdleTask?.cancel()
-                                    scrollIdleTask = nil
-                                    withAnimation(.spring(duration: 0.45, bounce: 0.0)) {
-                                        isUserScrollingLyrics = false
+                            ForEach(doc.lines.indices, id: \.self) { idx in
+                                let line = doc.lines[idx]
+                                VStack(alignment: .leading, spacing: 26) {
+                                    BeautifulLyricRow(
+                                        line: line,
+                                        index: idx,
+                                        activeIndex: coordinator.activeLineIndex,
+                                        snapshot: coordinator.snapshot,
+                                        offsetMs: totalOffsetMs,
+                                        baseFontSize: baseFontSize,
+                                        showTranslation: coordinator.showTranslation && !coordinator.isChineseSong,
+                                        isBrowsing: isUserScrollingLyrics,
+                                        disableWordByWord: coordinator.disableWordByWord,
+                                        convertToTraditional: coordinator.convertSimplifiedToTraditional
+                                    )
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        scrollIdleTask?.cancel()
+                                        scrollIdleTask = nil
+                                        withAnimation(.spring(duration: 0.45, bounce: 0.0)) {
+                                            isUserScrollingLyrics = false
+                                        }
+                                        coordinator.seek(to: line.startTime)
                                     }
-                                    coordinator.seek(to: line.startTime)
+
+                                    // Instrumental interlude slot: ONLY for real musical gaps >= 5.0s after vocal ends
+                                    if idx + 1 < doc.lines.count, let snap = coordinator.snapshot {
+                                        let nextStart = doc.lines[idx + 1].startTime
+                                        let vocalEnd = Self.estimatedVocalEnd(for: line, nextStart: nextStart)
+                                        let pureInstrumentalGap = nextStart - vocalEnd
+                                        if pureInstrumentalGap >= 5.0 {
+                                            BeautifulInterludeSlot(
+                                                snapshot: snap,
+                                                offsetMs: totalOffsetMs,
+                                                gapStart: vocalEnd + 0.35,
+                                                gapEnd: nextStart,
+                                                isActiveSlot: coordinator.activeLineIndex == idx
+                                            )
+                                        }
+                                    }
                                 }
                                 .id(idx)
-
-                                // Instrumental interlude slot: ONLY for real musical gaps >= 5.0s after vocal ends
-                                if idx + 1 < doc.lines.count, let snap = coordinator.snapshot {
-                                    let nextStart = doc.lines[idx + 1].startTime
-                                    let vocalEnd = Self.estimatedVocalEnd(for: line, nextStart: nextStart)
-                                    let pureInstrumentalGap = nextStart - vocalEnd
-                                    if pureInstrumentalGap >= 5.0 {
-                                        BeautifulInterludeSlot(
-                                            snapshot: snap,
-                                            offsetMs: totalOffsetMs,
-                                            gapStart: vocalEnd + 0.35,
-                                            gapEnd: nextStart,
-                                            isActiveSlot: coordinator.activeLineIndex == idx
-                                        )
-                                    }
-                                }
                             }
 
                             // Apple Music-style Song Credits & Up Next Footer
@@ -955,103 +1034,70 @@ struct FullScreenLyricsView: View {
                             stops: [
                                 .init(color: .clear, location: 0.0),
                                 .init(color: .black, location: 0.08),
-                                .init(color: .black, location: 0.86),
-                                .init(color: .clear, location: 1.0)
+                                .init(color: .black, location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .onAppear {
-                        coordinator.forceSyncNow()
-                        if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
-                        } else {
-                            let hasIntro = (doc.lines.first?.startTime ?? 0) >= 5.0
-                            proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
+                    .onChange(of: LyricAnchor(document: doc.id, index: coordinator.activeLineIndex), initial: true) { old, new in
+                        let initial = old.document != new.document || old == new
+                        if initial {
+                            scrollIdleTask?.cancel()
+                            isUserScrollingLyrics = false
                         }
-                    }
-                    .task(id: doc.id) {
-                        scrollIdleTask?.cancel()
-                        scrollIdleTask = nil
-                        isUserScrollingLyrics = false
-                        let hasIntro = (doc.lines.first?.startTime ?? 0) >= 5.0
-                        coordinator.forceSyncNow()
-                        if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
-                        } else {
-                            proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
-                        }
-                        try? await Task.sleep(nanoseconds: 90_000_000)
-                        coordinator.forceSyncNow()
-                        if let idx = coordinator.activeLineIndex {
-                            proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
-                        } else {
-                            proxy.scrollTo(hasIntro ? -1 : 0, anchor: .top)
-                        }
+                        guard !isUserScrollingLyrics else { return }
+                        alignLyrics(proxy, document: doc, animated: visible && !initial)
                     }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 8)
-                            .onChanged { value in
-                                guard abs(value.translation.height) > abs(value.translation.width) else { return }
-                                if !isUserScrollingLyrics {
-                                    withAnimation(.easeOut(duration: 0.22)) {
-                                        isUserScrollingLyrics = true
-                                    }
-                                }
-                                // Always reschedule return timer in onChanged so cancelled drags NEVER freeze auto-scroll
-                                scrollIdleTask?.cancel()
-                                scrollIdleTask = Task {
-                                    try? await Task.sleep(nanoseconds: 3_200_000_000)
-                                    guard !Task.isCancelled else { return }
-                                    await MainActor.run {
-                                        withAnimation(.spring(duration: 0.56, bounce: 0.02)) {
-                                            isUserScrollingLyrics = false
-                                            if let idx = coordinator.activeLineIndex {
-                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            .onEnded { _ in
-                                scrollIdleTask?.cancel()
-                                scrollIdleTask = Task {
-                                    try? await Task.sleep(nanoseconds: 2_800_000_000)
-                                    guard !Task.isCancelled else { return }
-                                    await MainActor.run {
-                                        withAnimation(.spring(duration: 0.56, bounce: 0.02)) {
-                                            isUserScrollingLyrics = false
-                                            if let idx = coordinator.activeLineIndex {
-                                                proxy.scrollTo(idx, anchor: UnitPoint(x: 0.5, y: 0.14))
-                                            }
-                                        }
-                                    }
-                                }
+                            .updating($browsingDrag) { value, state, _ in
+                                if abs(value.translation.height) > abs(value.translation.width) { state = true }
                             }
                     )
-                    .onChange(of: coordinator.activeLineIndex) { _, newIdx in
-                        if let newIdx, !isUserScrollingLyrics {
-                            // Critically damped spring (bounce: 0) eliminates any weird vertical jitter/rebound
-                            withAnimation(.spring(duration: 0.56, bounce: 0.02)) {
-                                proxy.scrollTo(newIdx, anchor: UnitPoint(x: 0.5, y: 0.14))
+                    .onChange(of: browsingDrag) { _, dragging in
+                        scrollIdleTask?.cancel()
+                        guard visible else { return }
+                        if dragging {
+                            withAnimation(.easeOut(duration: 0.2)) { isUserScrollingLyrics = true }
+                        } else if isUserScrollingLyrics {
+                            scrollIdleTask = Task { @MainActor in
+                                do { try await Task.sleep(for: .milliseconds(2800)) } catch { return }
+                                guard !Task.isCancelled else { return }
+                                isUserScrollingLyrics = false
+                                alignLyrics(proxy, document: doc, animated: true)
                             }
                         }
                     }
+                    .onChange(of: visible) { _, shown in
+                        if !shown && isUserScrollingLyrics {
+                            scrollIdleTask?.cancel()
+                            isUserScrollingLyrics = false
+                            alignLyrics(proxy, document: doc, animated: false)
+                        }
+                    }
+                    .onDisappear { scrollIdleTask?.cancel() }
                 }
             } else {
-                VStack(spacing: 12) {
-                    Spacer()
-                    Image(systemName: coordinator.isMarkedInstrumental ? "waveform" : "text.alignleft")
-                        .font(.system(size: 32, weight: .light))
-                        .foregroundStyle(Color.primary.opacity(0.45))
-                    Text(coordinator.isMarkedInstrumental ? "純音樂欣賞中" : "尚無可顯示的同步歌詞")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color.primary.opacity(0.65))
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
+                Color.clear.allowsHitTesting(false)
             }
+        }
+    }
+
+    private struct LyricAnchor: Equatable {
+        let document: String
+        let index: Int?
+    }
+
+    private func alignLyrics(_ proxy: ScrollViewProxy, document: LyricsDocument, animated: Bool) {
+        guard !document.lines.isEmpty else { return }
+        let current = coordinator.activeLineIndex.flatMap { document.lines.indices.contains($0) ? $0 : nil }
+        let target = current ?? ((document.lines[0].startTime >= 5 && coordinator.snapshot != nil) ? -1 : 0)
+        let animate = animated && !reduceMotion
+        var transaction = Transaction(animation: animate ? .smooth(duration: 0.46) : nil)
+        transaction.disablesAnimations = !animate
+        withTransaction(transaction) {
+            proxy.scrollTo(target, anchor: current == nil ? .top : UnitPoint(x: 0.5, y: 0.14))
         }
     }
 
@@ -1170,34 +1216,36 @@ struct FullScreenLyricsView: View {
     private var lyricsQuickActionsRow: some View {
         LFGlassContainer(spacing: 12) {
             HStack {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                        coordinator.showTranslation.toggle()
-                    }
-                    resetControlsAutoHideTimer()
-                } label: {
-                    Group {
-                        if #available(iOS 17.4, *) {
-                            Image(systemName: "translate")
-                                .font(.system(size: 18, weight: .semibold))
-                        } else {
-                            Image(systemName: coordinator.showTranslation ? "captions.bubble.fill" : "captions.bubble")
-                                .font(.system(size: 18, weight: .semibold))
+                if coordinator.canTranslate {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                            coordinator.showTranslation.toggle()
                         }
-                    }
-                    .foregroundStyle(coordinator.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.94))
-                    .frame(width: 42, height: 42)
-                    .background {
-                        if coordinator.showTranslation {
-                            Circle().fill(Color.white.opacity(0.92))
+                        resetControlsAutoHideTimer()
+                    } label: {
+                        Group {
+                            if #available(iOS 17.4, *) {
+                                Image(systemName: "translate")
+                                    .font(.system(size: 18, weight: .semibold))
+                            } else {
+                                Image(systemName: coordinator.showTranslation ? "captions.bubble.fill" : "captions.bubble")
+                                    .font(.system(size: 18, weight: .semibold))
+                            }
                         }
+                        .foregroundStyle(coordinator.showTranslation ? Color.black.opacity(0.88) : Color.white.opacity(0.94))
+                        .frame(width: 42, height: 42)
+                        .background {
+                            if coordinator.showTranslation {
+                                Circle().fill(Color.white.opacity(0.92))
+                            }
+                        }
+                        .contentShape(Circle())
+                        .lfLiquidGlass(in: Circle())
                     }
-                    .contentShape(Circle())
-                    .lfLiquidGlass(in: Circle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(coordinator.showTranslation ? "隱藏繁中翻譯" : "顯示繁中翻譯")
 
                 Spacer()
 
@@ -1301,7 +1349,9 @@ struct FullScreenLyricsView: View {
                         .animation(.spring(response: 0.28, dampingFraction: 0.74), value: isLyricsMode)
                 }
                 .buttonStyle(AppleMusicCircleButtonStyle())
-                .accessibilityLabel(isLyricsMode ? "顯示專輯封面" : "顯示歌詞")
+                .disabled(!hasLyrics)
+                .opacity(hasLyrics ? 1 : 0.42)
+                .accessibilityLabel(!hasLyrics ? "目前無歌詞" : (isLyricsMode ? "顯示專輯封面" : "顯示歌詞"))
                 .frame(maxWidth: .infinity)
 
                 AirPlayRoutePickerView()
@@ -1379,6 +1429,7 @@ struct FullScreenLyricsView: View {
 }
 
 private struct BeautifulLyricRow: View {
+    @Environment(\.playerLayerHidden) private var layerHidden
     @Environment(\.colorSchemeContrast) private var contrast
     let line: LyricLine
     let index: Int
@@ -1390,6 +1441,22 @@ private struct BeautifulLyricRow: View {
     let isBrowsing: Bool
     let disableWordByWord: Bool
     let convertToTraditional: Bool
+
+    @MainActor private static let displayCache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 512
+        cache.totalCostLimit = 256 * 1024
+        return cache
+    }()
+
+    @MainActor private func displayText(_ value: String) -> String {
+        guard convertToTraditional else { return value }
+        if let cached = Self.displayCache.object(forKey: value as NSString) { return cached as String }
+        let result = LyricTranslator.toTraditionalChinese(value)
+        Self.displayCache.setObject(result as NSString, forKey: value as NSString,
+                                    cost: (value.utf16.count + result.utf16.count) * 2)
+        return result
+    }
 
     private var isBackgroundVocal: Bool {
         let t = line.text.trimmingCharacters(in: .whitespaces)
@@ -1472,7 +1539,7 @@ private struct BeautifulLyricRow: View {
         VStack(alignment: rowAlignment, spacing: 6) {
             if isActive, !disableWordByWord, !line.words.isEmpty, let snapshot {
                 // Exact syllable-level sweep ONLY when the lyric source provides real word timestamps
-                TimelineView(.animation(paused: !snapshot.isPlaying)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: layerHidden || !snapshot.isPlaying)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
                     AppleMusicSweepText(
                         line: line,
@@ -1482,7 +1549,7 @@ private struct BeautifulLyricRow: View {
                     )
                 }
             } else {
-                Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(line.text) : line.text)
+                Text(displayText(line.text))
                     .font(.system(size: fontSize, weight: .heavy))
                     .tracking(-0.55)
                     .foregroundStyle(Color.primary.opacity(targetOpacity))
@@ -1492,7 +1559,7 @@ private struct BeautifulLyricRow: View {
             }
 
             if showTranslation, let trans = line.translatedText, !trans.isEmpty {
-                Text(convertToTraditional ? LyricTranslator.toTraditionalChinese(trans) : trans)
+                Text(displayText(trans))
                     .font(.system(size: max(15, fontSize * 0.54), weight: .semibold))
                     .foregroundStyle(Color.primary.opacity(isActive ? (contrast == .increased ? 0.95 : 0.62) : targetOpacity * 0.85))
                     .multilineTextAlignment(textAlignment)
@@ -1503,8 +1570,8 @@ private struct BeautifulLyricRow: View {
         .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
         .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
         .offset(y: targetOffsetY)
-        .blur(radius: (isBrowsing || absDistance > 5) ? 0 : targetBlur)
-        .animation(.spring(duration: 0.44, bounce: 0.05).delay(cascadeDelay), value: activeIndex)
+        .blur(radius: targetBlur)
+        .animation(layerHidden ? nil : .spring(duration: 0.44, bounce: 0.05).delay(cascadeDelay), value: activeIndex)
         .animation(.easeOut(duration: 0.24), value: isBrowsing)
     }
 }
@@ -1580,6 +1647,7 @@ private struct AppleMusicSweepText: View {
 
 // MARK: - Apple Music 3-Dot Instrumental Interlude (Staggered Fill, Breathing Wave & Vanish Exit)
 private struct BeautifulInterludeSlot: View {
+    @Environment(\.playerLayerHidden) private var layerHidden
     let snapshot: PlaybackSnapshot
     let offsetMs: Double
     let gapStart: TimeInterval
@@ -1588,7 +1656,7 @@ private struct BeautifulInterludeSlot: View {
 
     var body: some View {
         if isActiveSlot {
-            TimelineView(.animation) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: layerHidden || !snapshot.isPlaying)) { timeline in
                 let now = timeline.date.timeIntervalSinceReferenceDate
                 let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
                 let totalGap = max(1.0, gapEnd - gapStart)
@@ -1919,40 +1987,64 @@ private struct AirPlayRoutePickerView: UIViewRepresentable {
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
-// MARK: - Playback- & Vocal-Energy-Synced 3-Band Audio Waveform (Low / Mid / High)
-private struct AppleMusicAudioWaveformView: View {
+// MARK: - Low, mid and high frequency display
+private struct AlbumPlaybackBars: View {
+    @Environment(\.playerLayerHidden) private var layerHidden
     let snapshot: PlaybackSnapshot?
     let lyrics: LyricsDocument?
     let activeLineIndex: Int?
     let offsetMs: Double
-    let palette: ArtworkPalette
+    @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var measured: [Double]?
 
-    private var isPlaying: Bool { snapshot?.isPlaying == true }
+    private var playing: Bool { snapshot?.isPlaying == true }
+    private var animate: Bool { !layerHidden && playing && phase == .active && !reduceMotion }
+    private var key: String {
+        guard animate, let snapshot, snapshot.source == .appleMusic else { return "" }
+        return snapshot.trackID + "|" + snapshot.title
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { timeline in
-            let pos = snapshot?.currentPosition(at: timeline.date, offsetMs: offsetMs) ?? 0
-            let vocalEnergy = activeVocalEnergy(at: pos)
-            HStack(spacing: 2.8) {
-                ForEach(0..<6, id: \.self) { i in
-                    Capsule(style: .continuous)
-                        .frame(width: 2.8, height: barHeight(index: i, position: pos, vocalEnergy: vocalEnergy))
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate || measured != nil)) { time in
+            let pos = snapshot?.currentPosition(at: time.date, offsetMs: offsetMs) ?? 0
+            let vocal = activeVocalEnergy(at: pos)
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(0..<3, id: \.self) { band in
+                    RoundedRectangle(cornerRadius: 0.55, style: .continuous)
+                        .frame(width: 3.5, height: PlaybackBars.height(
+                            band: band, time: pos, vocal: vocal, measured: measured,
+                            playing: playing, reduceMotion: reduceMotion))
                 }
             }
-            .foregroundStyle(
-                LinearGradient(
-                    colors: [
-                        palette.accent,
-                        palette.secondary.opacity(0.95),
-                        Color.white.opacity(0.86)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .frame(height: 22, alignment: .center)
-            .animation(.easeOut(duration: 0.14), value: isPlaying)
+            .frame(height: 18, alignment: .bottom)
+            .foregroundStyle(coordinator.artworkImage == nil ? Color.white : coordinator.artworkPalette.playbackTint)
+            .shadow(color: .black.opacity(0.38), radius: 1, y: 0.5)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.085), value: measured)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: playing)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: coordinator.artworkPalette)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(!playing ? "已暫停" : (measured == nil ? "播放節奏示意" : "低、中、高頻音訊分析"))
+        .task(id: key) { await followLocalTrack() }
+    }
+
+    @MainActor private func followLocalTrack() async {
+        measured = nil
+        guard !key.isEmpty, let snapshot,
+              let item = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem,
+              String(item.persistentID) == snapshot.trackID,
+              !item.hasProtectedAsset, !item.isCloudItem, let url = item.assetURL,
+              url.isFileURL || url.scheme == "ipod-library",
+              let input = try? await LyricSpectrumInput(url: url) else { return }
+        while !Task.isCancelled, let live = coordinator.snapshot,
+              live.source == .appleMusic, live.trackID == snapshot.trackID, live.isPlaying {
+            let values = await input.frame(at: live.currentPosition())
+            guard !Task.isCancelled else { return }
+            measured = values
+            if values == nil { return }
+            try? await Task.sleep(nanoseconds: 35_000_000)
         }
     }
 
@@ -1981,39 +2073,6 @@ private struct AppleMusicAudioWaveformView: View {
         return 0.18
     }
 
-    private func barHeight(index: Int, position pos: TimeInterval, vocalEnergy: Double) -> CGFloat {
-        guard isPlaying else { return 3.2 }
-        if reduceMotion {
-            let staticHeights: [CGFloat] = [13, 8, 6, 9, 11, 7]
-            return staticHeights[index]
-        }
-        // Locked to real song playback time (120 BPM beat grid = 2.0 beats/sec)
-        let beat = pos * 2.0
-        let subKick = pow(max(0.0, sin(beat * .pi)), 2.2)
-
-        let energy: Double
-        switch index {
-        case 0: // Sub-bass / Kick
-            energy = 0.28 + subKick * 0.72
-        case 1: // Bass body
-            let bass = 0.5 + 0.5 * sin(beat * .pi * 0.5 + 0.6)
-            energy = 0.22 + (subKick * 0.45 + bass * 0.35)
-        case 2: // Low-mid / Vocal chest
-            let mod = 0.65 + 0.35 * sin(pos * 5.2 + 0.9)
-            energy = vocalEnergy * 0.72 * mod
-        case 3: // Mid / Vocal core
-            let mod = 0.60 + 0.40 * sin(pos * 7.8 + 2.1)
-            energy = vocalEnergy * 0.92 * mod
-        case 4: // High-mid / Presence
-            let shimmer = 0.5 + 0.5 * sin(pos * 11.4 + 1.3)
-            energy = (vocalEnergy * 0.62 + subKick * 0.20) * (0.45 + 0.55 * shimmer)
-        default: // Air / Hi-hat treble
-            let hat = pow(0.5 + 0.5 * sin(beat * .pi * 2.0 + 0.4), 1.8)
-            energy = (vocalEnergy * 0.42 + hat * 0.38)
-        }
-        let clamped = min(1.0, max(0.0, energy))
-        return CGFloat(3.4 + clamped * 16.6)
-    }
 }
 
 // MARK: - High-Contrast Apple Music Jelly Backdrop (Deep Shadows + Luminous Pulsing Highlights)
@@ -2131,6 +2190,7 @@ private struct AppleMusicJellyBackdrop: View {
 
 // MARK: - Apple Music Seamless Edge-Faded Marquee Text (~30 pt/s, 2.6s hold)
 struct AppleMusicMarqueeText: View {
+    @Environment(\.playerLayerHidden) private var layerHidden
     let text: String
     let font: Font
     let color: Color
@@ -2176,7 +2236,7 @@ struct AppleMusicMarqueeText: View {
                     let scrollDuration = distance / speed
                     let cycle = pauseDuration + scrollDuration
 
-                    TimelineView(.animation) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 60, paused: layerHidden)) { timeline in
                         let elapsed = max(0, timeline.date.timeIntervalSince(startDate))
                         let phase = elapsed.truncatingRemainder(dividingBy: cycle)
                         let offsetX: CGFloat = phase < pauseDuration

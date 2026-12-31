@@ -1,84 +1,142 @@
 import ActivityKit
-import Foundation
+import UIKit
 
 @MainActor
-public final class LiveActivityManager {
-    private typealias LyricsActivity = Activity<LyricActivityAttributes>
-    private typealias State = LyricActivityAttributes.ContentState
-    private var activity: LyricsActivity?
-    private var lastState: State?
-    private var pending: State?
+final class LiveActivityManager {
+    typealias Session = Activity<AurisLyrics>
+    private var session: Session?
+    private var last: AurisLyrics.ContentState?
+    private var deadline: Date?
+    private var cached: (line: UUID, end: Double, marquee: IslandMarquee)?
+    private var retryAfter = Date.distantPast
+    private var nextCheck = Date.distantPast
+    private var initialized = false
+    private var lastUpdate = Date.distantPast
     private var writer: Task<Void, Never>?
+    private var pendingEnd: Task<Void, Never>?
 
-    public var isRunning: Bool {
-        guard let activity else { return false }
-        return activity.activityState == .active || activity.activityState == .stale
-    }
+    func reset() { retryAfter = .distantPast; nextCheck = .distantPast }
 
-    public init() {
-        // Reattach after iOS terminates the process while playback continues.
-        activity = LyricsActivity.activities.first {
-            $0.activityState == .active || $0.activityState == .stale
-        }
-        for other in LyricsActivity.activities where other.id != activity?.id {
-            Task { await other.end(nil, dismissalPolicy: .immediate) }
-        }
-    }
-
-    public func start(sourceName: String, initialState: LyricActivityAttributes.ContentState) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        if isRunning {
-            update(state: initialState)
-            return
-        }
-        writer?.cancel()
+    private func finish() {
+        pendingEnd?.cancel()
+        pendingEnd = nil
+        guard let current = session else { return }
+        session = nil
+        last = nil
+        let previous = writer
+        previous?.cancel()
         writer = nil
-        pending = nil
-        let attributes = LyricActivityAttributes(sourceName: sourceName)
-        // No push server is configured. Local updates do not require an APNs token.
-        activity = try? LyricsActivity.request(attributes: attributes,
-                                              content: content(initialState), pushType: nil)
-        lastState = activity == nil ? nil : initialState
-    }
-
-    private func content(_ state: State) -> ActivityContent<State> {
-        // One timed fallback at the next lyric boundary if the app is suspended.
-        ActivityContent(state: state, staleDate: state.nextLineDate)
-    }
-
-    public func update(state: LyricActivityAttributes.ContentState) {
-        guard let activity, isRunning else { return }
-        if var old = lastState {
-            old.progress = state.progress
-            if let before = old.nextLineDate, let after = state.nextLineDate,
-               abs(before.timeIntervalSince(after)) < 0.20 {
-                old.nextLineDate = after
-            }
-            if old == state && activity.activityState != .stale { return }
-        }
-        lastState = state
-        pending = state
-        // Keep one writer and coalesce superseded seeks/settings while awaiting ActivityKit.
-        guard writer == nil else { return }
-        writer = Task { [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled, self.activity?.id == activity.id, let next = self.pending {
-                self.pending = nil
-                await activity.update(self.content(next))
-            }
-            if self.activity?.id == activity.id { self.writer = nil }
+        Task {
+            await previous?.value
+            await current.end(nil, dismissalPolicy: .immediate)
         }
     }
 
-    public func stop() {
-        writer?.cancel()
-        writer = nil
-        pending = nil
-        lastState = nil
-        let previous = activity
-        activity = nil
-        if let previous {
-            Task { await previous.end(nil, dismissalPolicy: .immediate) }
+    func sync(enabled: Bool, song: PlaybackSnapshot?, doc: LyricsDocument?, index: Int?,
+              position: Double, translate: Bool, now: Date) -> String {
+        if !initialized {
+            initialized = true
+            let existing = Session.activities
+            session = existing.first
+            for extra in existing.dropFirst() { Task { await extra.end(nil, dismissalPolicy: .immediate) } }
+        }
+        guard enabled else { finish(); return "" }
+        guard now >= nextCheck else { return "" }
+        nextCheck = now.addingTimeInterval(0.18)
+        guard let song, !(song.isPlaying && song.duration > 0 && now.timeIntervalSince(song.trackStartDate) >= song.duration) else {
+            if session != nil && pendingEnd == nil {
+                pendingEnd = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    self?.finish()
+                }
+            }
+            return "播放歌曲後自動顯示"
+        }
+        pendingEnd?.cancel()
+        pendingEnd = nil
+        if let current = session, current.activityState == .dismissed || current.activityState == .ended {
+            session = nil
+            last = nil
+            retryAfter = .distantFuture
+            return "即時動態已結束，重新開啟開關即可恢復"
+        }
+        if session == nil {
+            guard now >= retryAfter else { return "" }
+            guard UIApplication.shared.applicationState == .active else { return "回到 App 即可開始同步" }
+            guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+                retryAfter = now.addingTimeInterval(10)
+                return "請在 iOS 設定中允許 AurisMUSIC 即時動態"
+            }
+        }
+        let title = String(song.title.prefix(64))
+        var line = title
+        var translation: String?
+        var left = String(title.prefix(5))
+        var right = String(song.artist.prefix(5))
+        var remaining = song.duration > 0 ? song.duration - now.timeIntervalSince(song.trackStartDate) : 30
+        var cue = -1
+        if let doc, doc.isSynced, !doc.isInstrumental, let index, doc.lines.indices.contains(index) {
+            let item = doc.lines[index]
+            let next = index + 1 < doc.lines.count ? doc.lines[index + 1].startTime : song.duration
+            let end = next > item.startTime ? next : max(item.endTime, item.startTime + 4)
+            if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if cached?.line != item.id || cached?.end != end {
+                    cached = (item.id, end, IslandMarquee(item, until: end))
+                }
+                cue = index
+                line = String(item.text.prefix(180))
+                if translate { translation = item.translatedText.map { String($0.prefix(100)) } }
+                if let page = cached?.marquee.page(at: position) {
+                    left = page.left
+                    right = page.right
+                }
+                remaining = min(remaining, end - position)
+            }
+        } else if let first = doc?.lines.first, first.startTime > position {
+            remaining = min(remaining, first.startTime - position)
+        }
+        let state = AurisLyrics.ContentState(title: title, line: line, translation: translation,
+            left: left, right: right, playing: song.isPlaying, index: cue)
+        let expiry = song.isPlaying ? now.addingTimeInterval(max(1, remaining + 0.5)) : nil
+        if let last, session != nil {
+            let drift = abs((expiry ?? .distantFuture).timeIntervalSince(deadline ?? .distantFuture))
+            if state == last && drift < 0.6 { return "" }
+            if last.title == state.title && last.index == cue && last.playing == state.playing &&
+                now.timeIntervalSince(lastUpdate) < 0.38 { return "" }
+        }
+        guard let bytes = try? JSONEncoder().encode(state), bytes.count < 3900 else { return "歌詞過長，已略過" }
+        let content = ActivityContent(state: state, staleDate: expiry)
+        if let current = session {
+            let previous = writer
+            previous?.cancel()
+            writer = Task {
+                await previous?.value
+                guard !Task.isCancelled else { return }
+                await current.update(content)
+            }
+        } else {
+            do {
+                session = try Session.request(attributes: AurisLyrics(), content: content, pushType: nil)
+            } catch {
+                retryAfter = now.addingTimeInterval(20)
+                return "無法啟動即時動態，請檢查系統權限"
+            }
+        }
+        last = state
+        deadline = expiry
+        lastUpdate = now
+        return "已啟用，切歌時沿用同一個即時動態"
+    }
+}
+
+// Upgrade cleanup only. Decode the old activity identity without retaining lyrics.
+struct LyricActivityAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {}
+    var sourceName: String
+
+    static func endPreviousSessions() async {
+        for activity in Activity<Self>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
 }

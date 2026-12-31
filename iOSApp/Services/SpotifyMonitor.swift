@@ -16,16 +16,36 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     public var onStatusChange: ((String) -> Void)?
     public var onPlaybackModesChanged: ((Bool, PlaybackRepeatMode) -> Void)?
 
-    private var accessToken: String? = UserDefaults.standard.string(forKey: "lf_spotifyAccessToken") {
-        didSet {
-            UserDefaults.standard.set(accessToken, forKey: "lf_spotifyAccessToken")
-        }
+    public var onControlError: ((String) -> Void)?
+    public var onSeekError: ((String) -> Void)?
+    private var credentials = SpotifyCredentials.load()
+    private var accessToken: String? { credentials?.clientID == clientID ? credentials?.access : nil }
+    private var refreshToken: String? { credentials?.clientID == clientID ? credentials?.refresh : nil }
+    private var generation = UUID()
+    private var seekTask: Task<Void, Never>?
+    private var playingID: String?
+    private var currentArtist: SpotifyArtist?
+
+    func profileLink(for name: String, trackID: String?) -> URL? {
+        guard let trackID, trackID == playingID, let artist = currentArtist,
+              artist.name.caseInsensitiveCompare(name) == .orderedSame,
+              let id = artist.id, id.range(of: #"^[A-Za-z0-9]{22}$"#, options: .regularExpression) != nil
+        else { return nil }
+        return URL(string: "https://open.spotify.com/artist/" + id)
     }
-    private var refreshToken: String? = UserDefaults.standard.string(forKey: "lf_spotifyRefreshToken") {
-        didSet {
-            UserDefaults.standard.set(refreshToken, forKey: "lf_spotifyRefreshToken")
-        }
+    private var readID = UUID()
+    private let session = URLSession(configuration: .ephemeral, delegate: SpotifyRedirectPolicy(), delegateQueue: nil)
+
+    private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        guard let url = request.url, SpotifyPlaybackPolicy.allows(url) else { throw URLError(.badURL) }
+        let original = generation
+        try Task.checkCancellation()
+        let result = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard original == generation else { throw CancellationError() }
+        return result
     }
+
     private var pollingTask: Task<Void, Never>?
     private var codeVerifier: String = ""
 
@@ -34,8 +54,6 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         return !token.isEmpty
     }
 
-    public var currentAccessToken: String? { accessToken }
-
     public var hasValidClientID: Bool {
         let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmed.isEmpty && trimmed != "YOUR_SPOTIFY_CLIENT_ID"
@@ -43,8 +61,9 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
 
     public func disconnect() {
         stopPolling()
-        accessToken = nil
-        refreshToken = nil
+        generation = UUID()
+        credentials = nil
+        SpotifyCredentials.clear()
         onSnapshot?(nil)
     }
 
@@ -61,12 +80,16 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
             throw URLError(.userAuthenticationRequired)
         }
         clientID = trimmedID
+        generation = UUID()
+        let attempt = generation
+        let state = UUID().uuidString
         codeVerifier = Self.generateCodeVerifier()
         let challenge = Self.codeChallenge(for: codeVerifier)
 
         var components = URLComponents(string: "https://accounts.spotify.com/authorize")!
         components.queryItems = [
             URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
@@ -90,8 +113,11 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
             session.start()
         }
 
-        guard let code = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "code" })?.value else {
+        guard attempt == generation, clientID == trimmedID,
+              callbackURL.scheme == "lyricflow", callbackURL.host == "spotify-callback",
+              let items = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems,
+              items.first(where: { $0.name == "state" })?.value == state,
+              let code = items.first(where: { $0.name == "code" })?.value else {
             throw URLError(.userAuthenticationRequired)
         }
 
@@ -112,15 +138,18 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         ]
         req.httpBody = Self.formEncode(bodyParams)
 
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await send(req)
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw URLError(.userAuthenticationRequired)
         }
         let decoded = try JSONDecoder().decode(SpotifyTokenResponse.self, from: data)
-        accessToken = decoded.access_token
-        if let r = decoded.refresh_token, !r.isEmpty {
-            refreshToken = r
+        guard let id = bodyParams["client_id"], id == clientID, !decoded.access_token.isEmpty else {
+            throw URLError(.userAuthenticationRequired)
         }
+        let pair = SpotifyCredentials(access: decoded.access_token, refresh: decoded.refresh_token, clientID: id)
+        try pair.save()
+        generation = UUID()
+        credentials = pair
     }
 
     private func refreshAccessToken() async -> Bool {
@@ -137,15 +166,16 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         ])
 
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await send(req)
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 return false
             }
             let decoded = try JSONDecoder().decode(SpotifyTokenResponse.self, from: data)
-            accessToken = decoded.access_token
-            if let newRefresh = decoded.refresh_token, !newRefresh.isEmpty {
-                refreshToken = newRefresh
-            }
+            guard refreshToken == rToken, !decoded.access_token.isEmpty else { return false }
+            let rotated = decoded.refresh_token.flatMap { $0.isEmpty ? nil : $0 } ?? rToken
+            let pair = SpotifyCredentials(access: decoded.access_token, refresh: rotated, clientID: clientID)
+            try pair.save()
+            credentials = pair
             return true
         } catch {
             return false
@@ -165,6 +195,10 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     }
 
     public func stopPolling() {
+        seekTask?.cancel()
+        seekTask = nil
+        readID = UUID()
+        playingID = nil
         pollingTask?.cancel()
         pollingTask = nil
     }
@@ -181,9 +215,12 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         var req = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player")!)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
+        let ticket = UUID()
+        readID = ticket
         let t0 = Date()
         do {
-            let (data, response) = try await URLSession.shared.data(for: req)
+            let (data, response) = try await send(req)
+            guard ticket == readID, token == accessToken else { return 2 }
             let rtt = Date().timeIntervalSince(t0)
 
             guard let http = response as? HTTPURLResponse else { return 6 }
@@ -191,8 +228,8 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
                 if allowRefreshRetry, await refreshAccessToken() {
                     return await fetchCurrentlyPlaying(allowRefreshRetry: false)
                 }
-                accessToken = nil
-                onSnapshot?(nil)
+                guard !Task.isCancelled, token == accessToken, ticket == readID else { return 2 }
+                disconnect()
                 onStatusChange?("Spotify 授權已過期，請到設定重新登入")
                 return 15
             }
@@ -205,6 +242,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
                 return max(retryAfter, 5)
             }
             if http.statusCode == 204 {
+                playingID = nil
                 onSnapshot?(nil)
                 return 5
             }
@@ -223,6 +261,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
             }
 
             guard let item = payload.item else {
+                playingID = nil
                 onSnapshot?(nil)
                 return 6
             }
@@ -241,6 +280,8 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
                 source: .spotify,
                 artworkURLString: item.album.images.first?.url
             )
+            currentArtist = item.artists.first
+            playingID = item.id
             onSnapshot?(snapshot)
 
             let remaining = max(2, duration - position)
@@ -254,37 +295,52 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     }
 
     // MARK: - Spotify Playback Controls (Requires Spotify Premium & user-modify-playback-state)
-    public func togglePlayPause(currentlyPlaying: Bool) {
-        let endpoint = currentlyPlaying ? "https://api.spotify.com/v1/me/player/pause" : "https://api.spotify.com/v1/me/player/play"
-        Task {
-            _ = await sendPlayerCommand(urlString: endpoint, method: "PUT")
+    public func seek(to seconds: TimeInterval, duration: TimeInterval, trackID: String) {
+        seekTask?.cancel()
+        guard playingID == trackID, let url = SpotifyPlaybackPolicy.seekURL(seconds: seconds, duration: duration) else {
+            onSeekError?("播放歌曲或時長尚未確認，請稍後再試。")
+            return
+        }
+        seekTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard let self, !Task.isCancelled, self.playingID == trackID else { return }
+            let ok = await self.sendPlayerCommand(urlString: url.absoluteString, method: "PUT")
+            guard !Task.isCancelled, self.playingID == trackID else { return }
+            if !ok {
+                self.onSeekError?("Spotify 無法跳轉。請確認 Premium、播放裝置、網路及播放控制授權。")
+                return
+            }
+            self.readID = UUID()
             try? await Task.sleep(nanoseconds: 350_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
+            guard !Task.isCancelled else { return }
+            _ = await self.fetchCurrentlyPlaying(allowRefreshRetry: true)
         }
     }
 
-    public func nextTrack() {
-        Task {
-            _ = await sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/next", method: "POST")
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
+    private func control(_ path: String, method: String) {
+        let sessionID = generation
+        Task { [weak self] in
+            guard let self, self.generation == sessionID else { return }
+            let ok = await self.sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/" + path, method: method)
+            guard self.generation == sessionID else { return }
+            if !ok {
+                self.onControlError?("Spotify 未接受操作。請確認 Premium、播放裝置、網路及播放控制授權。")
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard self.generation == sessionID, self.pollingTask != nil else { return }
+            _ = await self.fetchCurrentlyPlaying(allowRefreshRetry: true)
         }
     }
 
-    public func previousTrack() {
-        Task {
-            _ = await sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/previous", method: "POST")
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
-        }
+    public func togglePlayPause(currentlyPlaying: Bool) {
+        control(currentlyPlaying ? "pause" : "play", method: "PUT")
     }
+
+    public func nextTrack() { control("next", method: "POST") }
+    public func previousTrack() { control("previous", method: "POST") }
 
     public func setShuffle(_ enabled: Bool) {
-        Task {
-            _ = await sendPlayerCommand(urlString: "https://api.spotify.com/v1/me/player/shuffle?state=\(enabled ? "true" : "false")", method: "PUT")
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            _ = await fetchCurrentlyPlaying(allowRefreshRetry: true)
-        }
+        control("shuffle?state=\(enabled)", method: "PUT")
     }
 
     public func setRepeat(_ mode: PlaybackRepeatMode) {
@@ -308,7 +364,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         req.httpMethod = method
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         do {
-            let (_, resp) = try await URLSession.shared.data(for: req)
+            let (_, resp) = try await send(req)
             guard let http = resp as? HTTPURLResponse else { return false }
             if http.statusCode == 401, allowRetry, await refreshAccessToken() {
                 return await sendPlayerCommand(urlString: urlString, method: method, allowRetry: false)
@@ -324,7 +380,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         guard let url = URL(string: "https://api.spotify.com/v1/me/tracks/contains?ids=\(trackID)") else { return nil }
         var req = URLRequest(url: url)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await send(req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let arr = try? JSONDecoder().decode([Bool].self, from: data) else { return nil }
         return arr.first
@@ -336,7 +392,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
         var req = URLRequest(url: url)
         req.httpMethod = liked ? "PUT" : "DELETE"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await send(req),
               let http = resp as? HTTPURLResponse else { return false }
         return (200...299).contains(http.statusCode)
     }
@@ -388,7 +444,10 @@ private struct SpotifyTrack: Decodable {
     let album: SpotifyAlbum
 }
 
-private struct SpotifyArtist: Decodable { let name: String }
+private struct SpotifyArtist: Decodable {
+    let id: String?
+    let name: String
+}
 private struct SpotifyAlbum: Decodable {
     let name: String
     let images: [SpotifyImage]

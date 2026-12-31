@@ -1,6 +1,24 @@
 import Foundation
 import Network
+import Darwin
 import SwiftUI
+
+// Count response bytes on the wire for tracked requests, excluding local cache hits.
+private final class ResponseMeter: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let bytes = metrics.transactionMetrics.reduce(Int64(0)) { total, entry in
+            entry.resourceFetchType == .networkLoad
+                ? total + max(0, entry.countOfResponseBodyBytesReceived) : total
+        }
+        guard bytes > 0 else { return }
+        Task { @MainActor in NetworkTelemetryMonitor.shared.record(bytes) }
+    }
+}
+
+enum MetadataDownloads {
+    static let session = URLSession(configuration: .default, delegate: ResponseMeter(), delegateQueue: nil)
+}
 
 /// Tracks live network connection type, lyric-API latency (ms), and App session lyric/metadata bytes.
 /// Note: iOS does not expose Apple Music / Spotify audio streaming byte counts to third-party apps.
@@ -28,14 +46,75 @@ public final class NetworkTelemetryMonitor {
     }
 
     public var connectionKind: ConnectionKind = .unknown
-    public var latencyMs: Int?
+    private var readings = ServiceLatency()
+    public var latencyMs: Int? { readings.median }
+    var latestMs: Int? { readings.samples.last }
+    var latencyLabel: String {
+        if connectionKind == .offline { return "—" }
+        if let ms = latencyMs { return "\(ms) ms" }
+        return isMeasuring || connectionKind == .unknown || nextProbe == 0 ? "測量中" : "無回應"
+    }
+    @ObservationIgnored private var probe: Task<Void, Never>?
+    @ObservationIgnored private var nextProbe = 0.0
+    @ObservationIgnored private var sampling: UUID?
+    @ObservationIgnored private var economical = false
     public var sessionBytes: Int64 = 0
     public var isMeasuring: Bool = false
 
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "com.yehzack.lyricsflowz.network-telemetry")
     private var started = false
-    private var periodicPingTask: Task<Void, Never>?
+    private var rate = DownloadRate()
+    private(set) var deviceSpeed: String?
+    private var interfaces: Set<String> = []
+
+    nonisolated private static func totals(for names: Set<String>) -> [String: UInt32] {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let head else { return [:] }
+        defer { freeifaddrs(head) }
+        var totals: [String: UInt32] = [:]
+        var cursor: UnsafeMutablePointer<ifaddrs>? = head
+        while let current = cursor {
+            let item = current.pointee
+            cursor = item.ifa_next
+            guard let addr = item.ifa_addr, Int32(addr.pointee.sa_family) == AF_LINK,
+                  let raw = item.ifa_data, let label = item.ifa_name else { continue }
+            let name = String(cString: label)
+            guard names.contains(name) else { continue }
+            totals[name] = raw.assumingMemoryBound(to: if_data.self).pointee.ifi_ibytes
+        }
+        return totals
+    }
+
+    func sampleWhileVisible() async {
+        guard !Task.isCancelled else { return }
+        let session = UUID()
+        sampling = session
+        defer {
+            if sampling == session {
+                sampling = nil
+                probe?.cancel()
+                probe = nil
+                if isMeasuring { nextProbe = 0 }
+                isMeasuring = false
+            }
+        }
+        var meter = DeviceDownloadRate()
+        deviceSpeed = nil
+        while !Task.isCancelled && sampling == session {
+            if ProcessInfo.processInfo.systemUptime >= nextProbe { measureLatency() }
+            let totals = Self.totals(for: interfaces)
+            if let speed = meter.sample(totals, at: ProcessInfo.processInfo.systemUptime) {
+                deviceSpeed = speed > 0 && speed < 0.001 ? "<0.001 MB/s"
+                    : String(format: speed > 0 && speed < 0.1 ? "%.3f MB/s" : "%.2f MB/s", speed)
+            } else {
+                deviceSpeed = nil
+            }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
+    }
+    private var expiry: Task<Void, Never>?
+    private(set) var speed = "0.00 MB/s"
 
     private init() {}
 
@@ -56,74 +135,87 @@ public final class NetworkTelemetryMonitor {
             } else {
                 kind = .unknown
             }
+            let physical = Set(path.availableInterfaces.compactMap { link -> String? in
+                switch link.type {
+                case .wifi, .cellular, .wiredEthernet: return link.name
+                default: return nil
+                }
+            })
+            let limited = path.isConstrained || path.isExpensive
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                let current: Set<String> = kind == .offline ? [] : physical
+                if kind != self.connectionKind || current != self.interfaces {
+                    self.invalidateProbe()
+                    self.deviceSpeed = nil
+                }
+                self.economical = limited
+                self.interfaces = current
                 self.connectionKind = kind
                 if kind == .offline {
-                    self.latencyMs = nil
-                } else {
-                    self.measureLatency()
+                    self.clearRate()
                 }
             }
         }
         pathMonitor.start(queue: monitorQueue)
 
-        periodicPingTask = Task { [weak self] in
+    }
+
+    private func clearRate() {
+        expiry?.cancel()
+        rate = DownloadRate()
+        speed = "0.00 MB/s"
+    }
+
+    fileprivate func record(_ bytes: Int64) {
+        sessionBytes += bytes
+        guard connectionKind != .offline else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        rate.record(bytes: bytes, at: now)
+        speed = rate.formatted(at: now)
+        expiry?.cancel()
+        expiry = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 25_000_000_000)
-                guard !Task.isCancelled else { break }
-                await MainActor.run {
-                    self?.measureLatency()
-                }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self else { return }
+                let value = self.rate.formatted(at: ProcessInfo.processInfo.systemUptime)
+                if self.speed != value { self.speed = value }
+                if value == "0.00 MB/s" { return }
             }
         }
     }
 
-    public func stop() {
-        periodicPingTask?.cancel()
-        periodicPingTask = nil
-        pathMonitor.cancel()
-        started = false
+    private func invalidateProbe() {
+        probe?.cancel()
+        probe = nil
+        readings = ServiceLatency()
+        isMeasuring = false
+        nextProbe = 0
     }
 
-    /// Records bytes transferred by LyricsFlowZ's own API/lyric requests.
-    nonisolated public static func recordBytes(_ count: Int) {
-        guard count > 0 else { return }
-        Task { @MainActor in
-            NetworkTelemetryMonitor.shared.sessionBytes += Int64(count)
-        }
-    }
-
-    /// Measures round-trip latency (ms) to the primary lyric API endpoint.
+    /// End-to-end HTTPS response time, including connection setup when needed.
     public func measureLatency() {
-        guard connectionKind != .offline, !isMeasuring else { return }
+        guard sampling != nil, connectionKind != .offline, connectionKind != .unknown, !isMeasuring,
+              let url = URL(string: "https://lrclib.net/") else { return }
         isMeasuring = true
-        guard let url = URL(string: "https://lrclib.net/api/get?artist_name=test&track_name=test") else {
-            isMeasuring = false
-            return
-        }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4.0)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         request.httpMethod = "HEAD"
-        let start = CFAbsoluteTimeGetCurrent()
-
-        Task.detached(priority: .utility) {
-            let elapsedMs: Int?
+        request.httpShouldHandleCookies = false
+        probe = Task { [weak self] in
+            let start = ProcessInfo.processInfo.systemUptime
+            var sample: Int?
             do {
                 let (_, response) = try await URLSession.shared.data(for: request)
-                let end = CFAbsoluteTimeGetCurrent()
-                if (response as? HTTPURLResponse) != nil {
-                    elapsedMs = max(1, Int(((end - start) * 1000).rounded()))
-                } else {
-                    elapsedMs = nil
+                if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                    let seconds = ProcessInfo.processInfo.systemUptime - start
+                    sample = max(1, Int((seconds * 1000).rounded()))
                 }
-            } catch {
-                elapsedMs = nil
-            }
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.latencyMs = elapsedMs
-                self.isMeasuring = false
-            }
+            } catch { sample = nil }
+            guard let self, !Task.isCancelled else { return }
+            self.readings.record(sample)
+            self.isMeasuring = false
+            self.nextProbe = ProcessInfo.processInfo.systemUptime +
+                (self.economical || ProcessInfo.processInfo.isLowPowerModeEnabled ? 60 : 30)
         }
     }
 

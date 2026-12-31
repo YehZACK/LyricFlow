@@ -16,6 +16,7 @@ public struct LyricActivityAttributes: ActivityAttributes {
         public var isPlaying: Bool
         public var progress: Double
         public var themeID: String
+        // Preserve coding keys so live activities survive an app update.
         public var islandWidthMode: String
         public var islandFontSize: String
         public var useArtworkColor: Bool
@@ -26,7 +27,8 @@ public struct LyricActivityAttributes: ActivityAttributes {
         public var lineIndex: Int?
         public var marqueeStep: Int?
         public var nextLineDate: Date?
-        public var hideDynamicIsland: Bool?
+        public var hideDynamicIsland: Bool? = true
+        public var compatibilityGlass: Bool?
 
         /// ActivityKit can redraw once at the stale boundary even when the
         /// process is suspended. Never advance a paused snapshot.

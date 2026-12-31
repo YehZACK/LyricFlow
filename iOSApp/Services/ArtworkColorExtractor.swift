@@ -11,6 +11,15 @@ public struct ArtworkPalette: Equatable, Sendable {
     public let lyricShade: Double
     let coverLayout: CoverLayout
 
+    // Keep the cover hue while lifting dark midtones above the lyrics background.
+    var playbackTint: Color {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+        guard UIColor(primary).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil),
+              saturation > 0.09 else { return Color(white: 0.94) }
+        return Color(hue: Double(hue), saturation: min(0.78, Double(saturation)),
+                     brightness: 1)
+    }
+
     public static let fallback = ArtworkPalette(
         primary: Color(red: 0.42, green: 0.18, blue: 0.24),
         secondary: Color(red: 0.20, green: 0.16, blue: 0.26),

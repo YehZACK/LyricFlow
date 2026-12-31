@@ -8,7 +8,7 @@ import UIKit
 /// Implements iOS cross-app Floating Lyrics legally using Picture-in-Picture (AVSampleBufferDisplayLayer).
 @MainActor
 public final class PiPFloatingLyricsController: NSObject, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
-    public private(set) var isActive: Bool = false
+    public var isActive: Bool { pipController?.isPictureInPictureActive ?? false }
 
     private let displayLayer = AVSampleBufferDisplayLayer()
     private var pipController: AVPictureInPictureController?
@@ -180,20 +180,12 @@ public final class PiPFloatingLyricsController: NSObject, AVPictureInPictureCont
     }
 
     // MARK: - AVPictureInPictureControllerDelegate
-    public func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        isActive = true
-    }
-
-    public func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-        isActive = false
-    }
-
     // MARK: - AVPictureInPictureSampleBufferPlaybackDelegate
-    public func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {}
-    public func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
+    nonisolated public func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {}
+    nonisolated public func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
         CMTimeRange(start: .zero, duration: .positiveInfinity)
     }
-    public func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { false }
-    public func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
-    public func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime) async {}
+    nonisolated public func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { false }
+    nonisolated public func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
+    nonisolated public func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime) async {}
 }

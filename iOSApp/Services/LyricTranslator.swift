@@ -8,7 +8,7 @@ public final class LyricTranslator: Sendable {
     public init() {}
 
     public func needsTranslation(_ document: LyricsDocument) -> Bool {
-        guard !document.lines.isEmpty, !document.isInstrumental else { return false }
+        guard !document.isChineseSong, !document.lines.isEmpty, !document.isInstrumental else { return false }
         let nonEmptyLines = document.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !nonEmptyLines.isEmpty else { return false }
         let existingTranslations = nonEmptyLines.filter {
@@ -20,24 +20,11 @@ public final class LyricTranslator: Sendable {
             return false
         }
 
-        let sample = document.lines.prefix(12).map(\.text).joined()
-        guard !sample.isEmpty else { return false }
-        // Japanese Kana or Korean Hangul always need Traditional Chinese translation even when mixed with Kanji.
-        let hasKanaOrHangul = sample.unicodeScalars.contains { scalar in
-            (0x3040...0x30FF).contains(scalar.value) ||
-            (0xAC00...0xD7AF).contains(scalar.value) ||
-            (0x1100...0x11FF).contains(scalar.value)
-        }
-        if hasKanaOrHangul { return true }
-        let cjkCount = sample.unicodeScalars.filter { scalar in
-            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
-        }.count
-        let ratio = Double(cjkCount) / Double(sample.unicodeScalars.count)
-        return ratio < 0.35
+        return true
     }
 
     public func translateToTraditionalChinese(_ document: LyricsDocument) async -> LyricsDocument {
-        guard needsTranslation(document) else { return document }
+        guard needsTranslation(document) else { return document.originalIfChinese }
         var updated = document
 
         // Tier 1: Try human-proofread bilingual lyrics (NetEase tlyric) — natural phrasing like 靈動歌詞
@@ -116,17 +103,19 @@ public final class LyricTranslator: Sendable {
         searchReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
 
         do {
-            let (sData, sResp) = try await URLSession.shared.data(for: searchReq)
+            let (sData, sResp) = try await MetadataDownloads.session.data(for: searchReq)
             guard (sResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             let decoded = try JSONDecoder().decode(NetEaseSearchResp.self, from: sData)
             guard let songs = decoded.result?.songs, !songs.isEmpty else { return nil }
 
-            // Pick closest duration match (within +/- 5s preferred)
-            let bestSong = songs.min { a, b in
-                let aDur = Double(a.duration ?? 0) / 1000.0
-                let bDur = Double(b.duration ?? 0) / 1000.0
-                return abs(aDur - duration) < abs(bDur - duration)
-            } ?? songs[0]
+            let match = LyricMatch(title: title, artist: artist, duration: duration)
+            let matches = songs.filter { song in
+                let performer = song.artists?.compactMap { $0.name }.joined(separator: ", ")
+                return match.accepts(song.name, performer, Double(song.duration ?? 0) / 1000)
+            }
+            guard let bestSong = matches.min(by: { a, b in
+                abs(Double(a.duration ?? 0) / 1000 - duration) < abs(Double(b.duration ?? 0) / 1000 - duration)
+            }) else { return nil }
 
             var lyricComp = URLComponents(string: "https://music.163.com/api/song/lyric")!
             lyricComp.queryItems = [
@@ -140,7 +129,7 @@ public final class LyricTranslator: Sendable {
             lyricReq.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
             lyricReq.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
 
-            let (lData, lResp) = try await URLSession.shared.data(for: lyricReq)
+            let (lData, lResp) = try await MetadataDownloads.session.data(for: lyricReq)
             guard (lResp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             let lyricDecoded = try JSONDecoder().decode(NetEaseLyricResp.self, from: lData)
             guard let tlyric = lyricDecoded.tlyric?.lyric, !tlyric.isEmpty else { return nil }
@@ -168,7 +157,7 @@ public final class LyricTranslator: Sendable {
         req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: req)
+            let (data, response) = try await MetadataDownloads.session.data(for: req)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
             guard let json = try JSONSerialization.jsonObject(with: data) as? [Any],
                   let segments = json.first as? [Any] else { return nil }
@@ -210,6 +199,8 @@ private struct NetEaseSearchResp: Decodable {
     struct ResultBody: Decodable {
         struct Song: Decodable {
             let id: Int
+            let name: String?
+            let artists: [LyricMatch.Artist]?
             let duration: Int?
         }
         let songs: [Song]?

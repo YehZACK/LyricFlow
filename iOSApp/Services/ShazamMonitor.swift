@@ -23,8 +23,10 @@ public final class ShazamMonitor {
                 case .match(let match):
                     if let item = match.mediaItems.first {
                         let offset = item.predictedCurrentMatchOffset
-                        // ShazamKit does not always guarantee duration; fallback to 210s if unavailable
-                        let estimatedDuration: TimeInterval = 210
+                        let anchor = Date()
+                        self.session.cancel()
+                        let estimatedDuration = await LyricsFetcher.catalogDuration(item.appleMusicID) ?? 210
+                        guard !Task.isCancelled else { return }
                         let snapshot = PlaybackSnapshot(
                             trackID: item.shazamID ?? UUID().uuidString,
                             title: item.title ?? "未知歌曲",
@@ -33,12 +35,12 @@ public final class ShazamMonitor {
                             currentPosition: offset,
                             isPlaying: true,
                             source: .shazam,
-                            artworkURLString: item.artworkURL?.absoluteString
+                            artworkURLString: item.artworkURL?.absoluteString,
+                            referenceDate: anchor
                         )
                         self.onSnapshot?(snapshot)
-                        self.session.cancel() // Immediately release microphone to save battery
 
-                        let waitSeconds = max(15, estimatedDuration - offset - 3.0)
+                        let waitSeconds = max(15, estimatedDuration - offset - Date().timeIntervalSince(anchor) - 3.0)
                         self.onStatusChange?("已鎖定歌曲（省電休眠，歌曲結束前自動續辨識）")
                         try? await Task.sleep(nanoseconds: UInt64(waitSeconds * 1_000_000_000))
                     }

@@ -42,13 +42,13 @@
    - **設定 → 隱私權與安全性 → 開發者模式** → 開啟並重開機。
    - **設定 → 一般 → VPN 與裝置管理** → 點選你的 Apple ID → 按下「信任」。
 
-> **免費 Apple ID 限制提醒**：Sideloadly 免費簽署每 **7 天**需續簽一次（可開啟 Sideloadly Wi-Fi 自動續簽），且免費憑證對 **App Groups 與推播（APNs）** 有限制——主 App、PiP 懸浮窗與全螢幕歌詞皆可正常測試，若要完整測試桌面小工具跨進程同步與 CarPlay Live Activity，建議升級為路線 B。
+> **免費 Apple ID 限制提醒**：Sideloadly 免費簽署每 **7 天**需續簽一次（可開啟 Sideloadly Wi-Fi 自動續簽），且免費憑證對 **App Groups 與推播（APNs）** 有限制——主 App、PiP 懸浮窗與全螢幕歌詞皆可正常測試，若要完整測試桌面小工具跨進程同步，建議升級為路線 B。
 
 ---
 
 ## 路線 B：正式簽署並自動上傳 TestFlight（需付費 Apple Developer 帳號）
 
-擁有 Apple Developer 帳號後，設定一次 GitHub Secrets，往後只要打版號（例如 `git tag v1.0.0 && git push origin v1.0.0`）就會自動編譯並推到你的 iPhone **TestFlight**，支援完整動態島、Widget、CarPlay 與 StoreKit 測試。
+擁有 Apple Developer 帳號後，設定一次 GitHub Secrets，往後只要打版號（例如 `git tag v1.0.0 && git push origin v1.0.0`）就會自動編譯並推到你的 iPhone **TestFlight**，支援 Widget、CarPlay 與 StoreKit 測試。
 
 ### 1. 在 Apple Developer 後台準備憑證與設定檔
 1. **建立兩個 App ID**（Certificates, Identifiers & Profiles → Identifiers）：

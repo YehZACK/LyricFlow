@@ -33,6 +33,13 @@ enum CoverLayoutChecks {
                          CGSize(width: 430, height: 488), CGSize(width: 768, height: 598)] {
                 for style in [CoverStyle.automatic, .immersive, .classic] {
                     let result = layout.fittedSize(in: area, style: style)
+                    let large = CoverTransition(size: result, thumbnail: 70, showingLyrics: false)
+                    let small = CoverTransition(size: result, thumbnail: 70, showingLyrics: true)
+                    precondition(large.canvas == result && large.scale == 1 && !large.crop)
+                    precondition(abs(small.canvas.width * small.scale - 70) < 0.001)
+                    precondition(abs(small.canvas.height * small.scale - 70) < 0.5)
+                    if result.width == result.height { precondition(small.canvas == large.canvas) }
+                    if layout.portrait { precondition(small.crop) }
                     precondition(result.width > 0 && result.width <= area.width)
                     precondition(result.height > 0 && result.height <= area.height + 0.001)
                     precondition(abs(result.width / result.height - layout.ratio) < 0.001)

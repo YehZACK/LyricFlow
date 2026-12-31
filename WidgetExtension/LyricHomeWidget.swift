@@ -1,356 +1,215 @@
+import AppIntents
 import SwiftUI
 import UIKit
 import WidgetKit
 
 struct LyricTimelineEntry: TimelineEntry {
     let date: Date
-    let trackTitle: String
+    let title: String
     let artist: String
-    let previousLine: String?
-    let currentLine: String
-    let translatedLine: String?
-    let nextLine: String?
-    let nextLine2: String?
-    let isPlaying: Bool
-    let artworkData: Data?
+    let playing: Bool
+    let artwork: UIImage?
+    let line: String
+    let translation: String?
+    let identity: String
+    let symbol: String
+    var canSwitch = false
+    var coverOnly = false
+
+    static func message(_ line: String, detail: String, symbol: String = "music.note") -> Self {
+        Self(date: Date(), title: "AurisMUSIC", artist: detail, playing: false,
+             artwork: nil, line: line, translation: nil, identity: line, symbol: symbol)
+    }
 }
 
 struct LyricTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> LyricTimelineEntry {
-        LyricTimelineEntry(
-            date: Date(),
-            trackTitle: "AurisMUSIC",
-            artist: "等待播放音樂",
-            previousLine: nil,
-            currentLine: "即時同步歌詞與繁中翻譯",
-            translatedLine: "Synced lyrics & translations",
-            nextLine: "播放音樂後將自動更新桌面小工具",
-            nextLine2: nil,
-            isPlaying: false,
-            artworkData: nil
-        )
+        .message("讓歌詞跟著音樂向上滑動", detail: "同步歌詞")
     }
 
     func getSnapshot(in context: Context, completion: @escaping (LyricTimelineEntry) -> Void) {
-        let art = SharedStore.loadArtworkData()
-        if let snapshot = SharedStore.loadSnapshot(),
-           let doc = SharedStore.loadLyrics(),
-           !doc.lines.isEmpty {
-            let now = Date()
-            let offsetMs = SharedStore.loadTotalOffsetMs()
-            let showTrans = SharedStore.loadShowTranslation()
-            let idx = SyncClockEngine().activeLineIndex(in: doc, snapshot: snapshot, trackOffsetMs: offsetMs, at: now) ?? 0
-            let line = doc.lines[idx]
-            completion(LyricTimelineEntry(
-                date: now,
-                trackTitle: snapshot.title,
-                artist: snapshot.artist,
-                previousLine: doc.lines.indices.contains(idx - 1) ? doc.lines[idx - 1].text : nil,
-                currentLine: line.text,
-                translatedLine: showTrans ? line.translatedText : nil,
-                nextLine: doc.lines.indices.contains(idx + 1) ? doc.lines[idx + 1].text : nil,
-                nextLine2: doc.lines.indices.contains(idx + 2) ? doc.lines[idx + 2].text : nil,
-                isPlaying: snapshot.isPlaying,
-                artworkData: art
-            ))
-            return
-        }
-        completion(placeholder(in: context))
+        if context.isPreview { completion(placeholder(in: context)); return }
+        completion(build(acknowledge: false).entries[0])
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<LyricTimelineEntry>) -> Void) {
-        let now = Date()
-        let art = SharedStore.loadArtworkData()
-        guard let snapshot = SharedStore.loadSnapshot(),
-              let doc = SharedStore.loadLyrics(),
-              !doc.lines.isEmpty else {
-            let idle = placeholder(in: context)
-            completion(Timeline(entries: [idle], policy: .after(now.addingTimeInterval(300))))
-            return
+        let result = build(acknowledge: true)
+        completion(Timeline(entries: result.entries, policy: result.policy))
+    }
+
+    private func build(acknowledge: Bool) -> (entries: [LyricTimelineEntry], policy: TimelineReloadPolicy) {
+        guard SharedStore.container != nil else {
+            return (entries: [.message("請檢查 App Groups 簽署", detail: "無法共享資料", symbol: "exclamationmark.triangle")], policy: .never)
         }
-
-        let offsetMs = SharedStore.loadTotalOffsetMs()
-        let showTrans = SharedStore.loadShowTranslation()
-        let currentPos = snapshot.currentPosition(at: now, offsetMs: offsetMs)
-
-        if !snapshot.isPlaying {
-            let idx = SyncClockEngine().activeLineIndex(in: doc, snapshot: snapshot, trackOffsetMs: offsetMs, at: now) ?? 0
-            let line = doc.lines[idx]
-            let entry = LyricTimelineEntry(
-                date: now,
-                trackTitle: snapshot.title,
-                artist: snapshot.artist,
-                previousLine: doc.lines.indices.contains(idx - 1) ? doc.lines[idx - 1].text : nil,
-                currentLine: line.text,
-                translatedLine: showTrans ? line.translatedText : nil,
-                nextLine: doc.lines.indices.contains(idx + 1) ? doc.lines[idx + 1].text : nil,
-                nextLine2: doc.lines.indices.contains(idx + 2) ? doc.lines[idx + 2].text : nil,
-                isPlaying: false,
-                artworkData: art
-            )
-            completion(Timeline(entries: [entry], policy: .after(now.addingTimeInterval(600))))
-            return
+        guard let state = SharedStore.read() else {
+            return (entries: [.message("開啟 App 開始同步", detail: "尚未收到資料")], policy: .after(Date().addingTimeInterval(300)))
         }
-
-        var entries: [LyricTimelineEntry] = []
-        let upcoming = doc.lines.enumerated().filter { $0.element.endTime >= currentPos }.prefix(40)
-
-        for (idx, line) in upcoming {
-            let delta = max(0, line.startTime - currentPos)
-            let entryDate = now.addingTimeInterval(delta)
-            entries.append(LyricTimelineEntry(
-                date: entryDate,
-                trackTitle: snapshot.title,
-                artist: snapshot.artist,
-                previousLine: doc.lines.indices.contains(idx - 1) ? doc.lines[idx - 1].text : nil,
-                currentLine: line.text,
-                translatedLine: showTrans ? line.translatedText : nil,
-                nextLine: doc.lines.indices.contains(idx + 1) ? doc.lines[idx + 1].text : nil,
-                nextLine2: doc.lines.indices.contains(idx + 2) ? doc.lines[idx + 2].text : nil,
-                isPlaying: true,
-                artworkData: art
-            ))
+        if acknowledge { SharedStore.acknowledge(state.revision) }
+        guard let song = state.snapshot else {
+            return (entries: [.message("播放音樂後顯示歌詞", detail: "等待播放")], policy: .never)
         }
-
-        if entries.isEmpty {
-            entries.append(placeholder(in: context))
+        let coverOnly = SharedStore.sharedDefaults.bool(forKey: ToggleLyricsIntent.key)
+        let plan = state.schedule(at: Date(), coverOnly: coverOnly)
+        let art = state.artwork.flatMap { UIImage(data: $0) }
+        let entries = plan.frames.map { frame -> LyricTimelineEntry in
+            let text: String
+            var translation: String?
+            var playing = song.isPlaying
+            var symbol = playing ? "waveform" : "pause.fill"
+            switch frame.slide {
+            case .line(let index):
+                text = state.cues[index].text
+                translation = state.cues[index].translation
+            case .intro: text = "前奏"
+            case .cover: text = song.title; symbol = "music.note"
+            case .ended, .idle:
+                text = "開啟 App 重新同步"
+                playing = false
+                symbol = "arrow.clockwise"
+            }
+            let isCover = frame.slide == .cover
+            return LyricTimelineEntry(date: frame.date, title: isCover ? song.artist : song.title,
+                artist: isCover ? song.album : song.artist, playing: playing, artwork: art,
+                line: text, translation: translation,
+                identity: "\(song.trackID)|\(song.title)|\(frame.slide)|\(text)", symbol: symbol,
+                canSwitch: !state.cues.isEmpty && frame.slide != .ended, coverOnly: coverOnly)
         }
-
-        let reloadDate = now.addingTimeInterval(max(15, snapshot.duration - currentPos + 1.0))
-        completion(Timeline(entries: entries, policy: .after(reloadDate)))
+        let policy: TimelineReloadPolicy = plan.reload.map { .after($0) } ?? .never
+        return (entries: entries, policy: policy)
     }
 }
 
 struct LyricHomeWidgetView: View {
-    var entry: LyricTimelineEntry
-    @Environment(\.widgetFamily) var family
+    let entry: LyricTimelineEntry
+    @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.isLuminanceReduced) private var dimmed
 
-    private let warmAccent = Color(red: 0.92, green: 0.45, blue: 0.24)
-
-    private var artworkUIImage: UIImage? {
-        guard let data = entry.artworkData else { return nil }
-        return UIImage(data: data)
-    }
+    private var large: Bool { family == .systemLarge }
+    private var small: Bool { family == .systemSmall }
+    private var fullColor: Bool { renderingMode == .fullColor }
+    private var ink: Color { fullColor ? .white : .primary }
 
     var body: some View {
-        Group {
-            switch family {
-            case .accessoryRectangular:
-                lockScreenView
-            case .systemSmall:
-                smallView
-            case .systemLarge:
-                largeView
-            default:
-                mediumView
-            }
-        }
-        .containerBackground(for: .widget) {
-            ZStack {
-                Color(red: 0.08, green: 0.08, blue: 0.095)
-                if let ui = artworkUIImage, family != .accessoryRectangular {
-                    Image(uiImage: ui)
-                        .resizable()
-                        .scaledToFill()
-                        .blur(radius: 26)
-                        .opacity(0.45)
-                    Color.black.opacity(0.38)
-                }
-            }
-        }
-    }
-
-    private var lockScreenView: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(entry.currentLine)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-            if let trans = entry.translatedLine, !trans.isEmpty {
-                Text(trans)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            } else if let next = entry.nextLine {
-                Text(next)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var smallView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
-                artworkThumb(size: 26, radius: 6)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.trackTitle)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .lineLimit(1)
-                    Text(entry.artist)
-                        .font(.system(size: 9, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-
-            Spacer(minLength: 4)
-
-            Text(entry.currentLine)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(3)
-                .minimumScaleFactor(0.82)
-
-            if let trans = entry.translatedLine, !trans.isEmpty {
-                Text(trans)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.76))
-                    .lineLimit(1)
-            }
-        }
-        .padding(14)
-    }
-
-    private var mediumView: some View {
-        HStack(spacing: 14) {
-            artworkThumb(size: 88, radius: 14)
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(entry.isPlaying ? warmAccent : Color.white.opacity(0.35))
-                        .frame(width: 6, height: 6)
-                    Text("\(entry.trackTitle) · \(entry.artist)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.68))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-
-                Spacer(minLength: 2)
-
-                Text(entry.currentLine)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-
-                if let trans = entry.translatedLine, !trans.isEmpty {
-                    Text(trans)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.78))
-                        .lineLimit(1)
-                }
-
-                if let next = entry.nextLine {
-                    Text(next)
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.42))
-                        .lineLimit(1)
-                }
-            }
-        }
-        .padding(16)
-    }
-
-    private var largeView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                artworkThumb(size: 52, radius: 11)
+        VStack(alignment: .leading, spacing: large ? 18 : 8) {
+            HStack(spacing: small ? 7 : 10) {
+                if entry.canSwitch {
+                    Button(intent: ToggleLyricsIntent()) { tile }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(entry.coverOnly ? "顯示歌詞" : "顯示專輯資訊")
+                } else { tile }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.trackTitle)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(entry.isPlaying ? warmAccent : Color.white.opacity(0.35))
-                            .frame(width: 6, height: 6)
+                    Text(entry.title)
+                        .font(.system(size: large ? 17 : (small ? 12 : 14), weight: .semibold))
+                    if !entry.artist.isEmpty {
                         Text(entry.artist)
-                            .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.68))
-                            .lineLimit(1)
+                            .font(.system(size: large ? 14 : 11, weight: .medium))
+                            .foregroundStyle(ink.opacity(0.75))
                     }
                 }
-                Spacer(minLength: 0)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !small { status }
             }
-
-            Spacer(minLength: 6)
-
-            if let prev = entry.previousLine {
-                Text(prev)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.35))
-                    .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
+            ZStack(alignment: .leading) {
+                verse
+                    .id(entry.identity)
+                    .transition(reduceMotion || dimmed ? .identity : .asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity),
+                        removal: .move(edge: .top).combined(with: .opacity)))
             }
-
-            Text(entry.currentLine)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(3)
-                .minimumScaleFactor(0.82)
-
-            if let trans = entry.translatedLine, !trans.isEmpty {
-                Text(trans)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.80))
-                    .lineLimit(2)
-            }
-
-            if let next = entry.nextLine {
-                Text(next)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.42))
-                    .lineLimit(1)
-                    .padding(.top, 2)
-            }
-
-            if let next2 = entry.nextLine2 {
-                Text(next2)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.28))
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
+            .animation(reduceMotion || dimmed ? nil : .easeInOut(duration: 0.38), value: entry.identity)
+            .clipped()
         }
-        .padding(18)
+        .foregroundStyle(ink)
+        .containerBackground(for: .widget) {
+            ZStack {
+                Color(white: 0.09)
+                if let image = entry.artwork, fullColor && !opaque && !dimmed {
+                    Image(uiImage: image).resizable().scaledToFill().blur(radius: 22)
+                        .overlay(LinearGradient(colors: [.black.opacity(0.59), .black.opacity(0.72)],
+                                                startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+            }
+        }
     }
 
-    @ViewBuilder
-    private func artworkThumb(size: CGFloat, radius: CGFloat) -> some View {
-        if let ui = artworkUIImage {
-            Image(uiImage: ui)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.white.opacity(0.12))
-                Image(systemName: "music.note")
-                    .font(.system(size: size * 0.42, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.65))
+    private var verse: some View {
+        VStack(alignment: .leading, spacing: large ? 10 : 4) {
+            Text(entry.line)
+                .font(.system(size: large ? 27 : (small ? 17 : 20), weight: .bold))
+                .lineLimit(large ? 4 : (small ? 3 : 2))
+                .minimumScaleFactor(0.73)
+                .layoutPriority(1)
+            if let translation = entry.translation, !translation.isEmpty {
+                Text(translation)
+                    .font(.system(size: large ? 17 : 13, weight: .medium))
+                    .lineLimit(large ? 2 : 1)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(ink.opacity(0.82))
             }
-            .frame(width: size, height: size)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var tile: some View {
+        let side: CGFloat = large ? 56 : (small ? 32 : 40)
+        return artwork.frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: large ? 13 : 8, style: .continuous))
+            .overlay(alignment: .bottomTrailing) {
+                if entry.canSwitch {
+                    Image(systemName: entry.coverOnly ? "text.quote" : "square.stack")
+                        .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                        .padding(3).background(.black.opacity(0.78), in: Circle())
+                }
+            }
+            .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var artwork: some View {
+        if let image = entry.artwork {
+            if #available(iOS 18, *) {
+                Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+            } else {
+                Image(uiImage: image).resizable().scaledToFill()
+            }
+        } else {
+            Color.white.opacity(0.14).overlay { Image(systemName: "music.note") }
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        let badge = Image(systemName: entry.symbol)
+            .font(.system(size: large ? 16 : 13, weight: .semibold))
+            .frame(width: large ? 38 : 30, height: large ? 38 : 30)
+            .accessibilityLabel(entry.playing ? "播放中" : "未播放")
+        if !fullColor || opaque {
+            badge.background(ink.opacity(0.14), in: Circle())
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                badge.glassEffect(.regular, in: Circle())
+            } else {
+                badge.background(.ultraThinMaterial, in: Circle())
+            }
+            #else
+            badge.background(.ultraThinMaterial, in: Circle())
+            #endif
         }
     }
 }
 
 struct LyricHomeWidget: Widget {
-    let kind: String = "LyricHomeWidget"
-
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: LyricTimelineProvider()) { entry in
+        StaticConfiguration(kind: SharedStore.widgetKind, provider: LyricTimelineProvider()) { entry in
             LyricHomeWidgetView(entry: entry)
         }
-        .configurationDisplayName("AurisMUSIC 小工具")
-        .description("在桌面即時顯示專輯封面、雙語同步歌詞與下一句預覽。")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+        .configurationDisplayName("AurisMUSIC 歌詞")
+        .description("跟著歌曲時間顯示當前歌詞及繁中翻譯。換句與動畫由 iOS 排程。")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

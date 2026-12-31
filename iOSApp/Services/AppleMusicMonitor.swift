@@ -71,6 +71,7 @@ public final class AppleMusicMonitor {
     private var observers: [NSObjectProtocol] = []
     private var upNextTask: Task<Void, Never>?
     private var audioFormatTask: Task<Void, Never>?
+    private var renderedArtworkKey: [String]?
     private var lastFormatIdentity: String?
     private var queueIdentity: [String]?
     private var lastShuffle: Bool?
@@ -160,6 +161,7 @@ public final class AppleMusicMonitor {
         audioFormatTask?.cancel()
         audioFormatTask = nil
         lastFormatIdentity = nil
+        renderedArtworkKey = nil
         clearQueue()
         player.endGeneratingPlaybackNotifications()
     }
@@ -178,6 +180,7 @@ public final class AppleMusicMonitor {
         guard let item = player.nowPlayingItem,
               let title = item.title, !title.isEmpty else {
             onSnapshot?(nil)
+            renderedArtworkKey = nil
             onArtwork?(nil)
             onTrackCredits?(nil)
             onAudioFormatChanged?(nil)
@@ -205,8 +208,16 @@ public final class AppleMusicMonitor {
             let size = artwork.bounds.size
             let ratio = size.width > 0 && size.height > 0 ? size.width / size.height : 1
             let target = CGSize(width: min(1024, 1024 * ratio), height: min(1024, 1024 / ratio))
-            onArtwork?(artwork.image(at: target))
+            let key = [snapshot.trackID, item.playbackStoreID, title, snapshot.artist, snapshot.album,
+                       String(describing: size)]
+            if key != renderedArtworkKey {
+                let image = artwork.image(at: target)
+                // Missing covers must remain retryable when the system finishes downloading them.
+                renderedArtworkKey = image == nil ? nil : key
+                onArtwork?(image)
+            }
         } else {
+            renderedArtworkKey = nil
             onArtwork?(nil)
         }
 
@@ -229,62 +240,35 @@ public final class AppleMusicMonitor {
     }
 
 
-    /// Resolves audio format badge (Dolby Atmos / Hi-Res Lossless / Lossless / AAC)
-    /// using MusicKit catalog audioVariants with AVAudioSession fallback.
+    /// MusicKit reports availability, not the codec or output of the external player.
     private func syncAudioFormat(for item: MPMediaItem) {
-        let title = item.title ?? ""
-        let artist = item.artist ?? ""
-        let identity = "\(item.persistentID)|\(title)|\(artist)"
+        let storeID = item.playbackStoreID
+        let identity = "\(storeID)|\(item.persistentID)|\(item.title ?? "")"
         guard identity != lastFormatIdentity else { return }
         lastFormatIdentity = identity
         audioFormatTask?.cancel()
-
-        let session = AVAudioSession.sharedInstance()
-        let sr = session.sampleRate
-        let baseline: AudioFormatInfo = sr >= 88200
-            ? AudioFormatInfo(label: "高解析度音訊", iconName: "waveform")
-            : AudioFormatInfo(label: "保真壓縮", iconName: "waveform")
-        onAudioFormatChanged?(baseline)
-
-        guard !title.isEmpty else { return }
+        onAudioFormatChanged?(nil)
+        guard !storeID.isEmpty, storeID != "0", MusicAuthorization.currentStatus == .authorized else { return }
         audioFormatTask = Task { [weak self] in
-            guard MusicAuthorization.currentStatus == .authorized else { return }
             do {
-                var request = MusicCatalogSearchRequest(
-                    term: "\(title) \(artist)".trimmingCharacters(in: .whitespaces),
-                    types: [Song.self]
-                )
-                request.limit = 5
+                let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(storeID))
                 let response = try await request.response()
-                guard !Task.isCancelled, let self, self.lastFormatIdentity == identity else { return }
-
-                let normTitle = title.lowercased()
-                let matched = response.songs.first { song in
-                    song.title.lowercased() == normTitle
-                } ?? response.songs.first
-
-                if let variants = matched?.audioVariants, !variants.isEmpty {
-                    let info: AudioFormatInfo
-                    if variants.contains(.dolbyAtmos) {
-                        info = AudioFormatInfo(label: "杜比全景聲", iconName: "dot.radiowaves.left.and.right")
-                    } else if variants.contains(.highResolutionLossless) {
-                        info = AudioFormatInfo(label: "高解析度保真壓縮", iconName: "waveform")
-                    } else if variants.contains(.lossless) {
-                        info = AudioFormatInfo(label: "保真壓縮", iconName: "waveform")
-                    } else if variants.contains(.dolbyAudio) {
-                        info = AudioFormatInfo(label: "杜比音訊", iconName: "waveform")
-                    } else {
-                        info = AudioFormatInfo(label: "AAC", iconName: "waveform")
-                    }
-                    self.onAudioFormatChanged?(info)
-                }
+                guard !Task.isCancelled, let self, self.lastFormatIdentity == identity,
+                      let song = response.items.first, song.id.rawValue == storeID,
+                      let variants = song.audioVariants else { return }
+                let name: String
+                if variants.contains(.dolbyAtmos) { name = "杜比全景聲" }
+                else if variants.contains(.highResolutionLossless) { name = "高解析無損" }
+                else if variants.contains(.lossless) { name = "無損" }
+                else if variants.contains(.dolbyAudio) { name = "杜比音訊" }
+                else { return }
+                self.onAudioFormatChanged?(AudioFormatInfo(label: "目錄支援 · " + name, iconName: "waveform"))
             } catch {
-                // Keep baseline format quietly on network/catalog error
+                // No reliable catalog metadata. Leave the badge hidden.
             }
         }
     }
 
-    /// Resolves the next track in album order:
     /// 1) Fast local MPMediaQuery for library tracks (instant + embedded artwork)
     /// 2) Free iTunes Search/Lookup fallback for streaming Apple Music tracks when Shuffle is off
     public func syncUpNextQueue(for currentItem: MPMediaItem) {
@@ -478,7 +462,7 @@ public final class AppleMusicMonitor {
         let expectedPos = snap.currentPosition(offsetMs: 0)
         let drift = abs(posNow - expectedPos)
 
-        if snap.trackID != newID || snap.title != title || snap.artist != (item.artist ?? "")
+        if (snap.duration <= 0 && item.playbackDuration > 0) || snap.trackID != newID || snap.title != title || snap.artist != (item.artist ?? "")
             || snap.isPlaying != isPlayingNow || drift > 0.25 {
             emitSnapshot()
         } else {

@@ -76,3 +76,17 @@ struct CoverLayout: Equatable, Sendable {
         return CoverLayout(ratio: ratio, edge: paper, portrait: false)
     }
 }
+
+/// Preserve the drawing surface for square covers at both ends of the transition.
+struct CoverTransition {
+    let canvas: CGSize
+    let scale: CGFloat
+    let crop: Bool
+
+    init(size: CGSize, thumbnail: CGFloat, showingLyrics: Bool) {
+        let canScale = abs(size.width - size.height) < 0.5 && size.width > thumbnail && thumbnail > 0
+        crop = showingLyrics && !canScale
+        canvas = crop ? CGSize(width: thumbnail, height: thumbnail) : size
+        scale = showingLyrics && canScale ? thumbnail / size.width : 1
+    }
+}
