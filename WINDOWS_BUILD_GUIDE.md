@@ -42,21 +42,18 @@
    - **設定 → 隱私權與安全性 → 開發者模式** → 開啟並重開機。
    - **設定 → 一般 → VPN 與裝置管理** → 點選你的 Apple ID → 按下「信任」。
 
-> **免費 Apple ID 限制提醒**：Sideloadly 免費簽署每 **7 天**需續簽一次（可開啟 Sideloadly Wi-Fi 自動續簽），且免費憑證對 **App Groups 與推播（APNs）** 有限制——主 App、PiP 懸浮窗與全螢幕歌詞皆可正常測試，若要完整測試桌面小工具跨進程同步，建議升級為路線 B。
+> 使用免費 Apple ID 簽署通常需每 7 天續簽一次，可在 Sideloadly 啟用 Wi-Fi 自動續簽。
 
 ---
 
 ## 路線 B：正式簽署並自動上傳 TestFlight（需付費 Apple Developer 帳號）
 
-擁有 Apple Developer 帳號後，設定一次 GitHub Secrets，往後只要打版號（例如 `git tag v1.0.0 && git push origin v1.0.0`）就會自動編譯並推到你的 iPhone **TestFlight**，支援 Widget、CarPlay 與 StoreKit 測試。
+擁有 Apple Developer 帳號後，設定一次 GitHub Secrets，往後只要打版號（例如 `git tag v1.0.0 && git push origin v1.0.0`）就會自動編譯並推到你的 iPhone **TestFlight**，支援 CarPlay 與 StoreKit 測試。
 
 ### 1. 在 Apple Developer 後台準備憑證與設定檔
-1. **建立兩個 App ID**（Certificates, Identifiers & Profiles → Identifiers）：
-   - 主 App（例如 `com.yourteam.lyricflow`），勾選 **App Groups**（建立 `group.com.yourteam.lyricflow`）。
-   - 小工具延伸套件（例如 `com.yourteam.lyricflow.widget`），同樣勾選同一個 **App Groups**。
-   - *(記得同步將 `Shared/Engine/SharedStore.swift` 與 `.entitlements` 裡的 App Group 改成你的名稱。)*
+1. 在 Certificates, Identifiers & Profiles → Identifiers 建立主程式 App ID（例如 `com.yourteam.lyricflow`）。
 2. **建立 Apple Distribution 憑證並匯出 `.p12`**（Windows 可用 OpenSSL 產生 CSR 並合併為 `.p12`）。
-3. **建立兩份 App Store Distribution Provisioning Profiles**（主 App 與 Widget 各一份）並下載 `.mobileprovision`。
+3. 為主程式建立一份 App Store Distribution Provisioning Profile，下載 `app.mobileprovision`。
 4. **建立 App Store Connect API Key**（App Store Connect → 使用者與存取權 → 整合 → App Store Connect API），下載 `.p8` 檔案並記下 **Key ID** 與 **Issuer ID**。
 
 ### 2. 在 Windows PowerShell 將憑證檔案轉成 Base64
@@ -64,7 +61,7 @@
 ```powershell
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\dist.p12")) | Set-Clipboard
 ```
-依序對 `.p12`、`app.mobileprovision`、`widget.mobileprovision` 與 `AuthKey_XXXX.p8` 執行並貼入 GitHub Secrets。
+依序對 `.p12`、`app.mobileprovision` 與 `AuthKey_XXXX.p8` 執行並貼入 GitHub Secrets。
 
 ### 3. 在 GitHub Repository 設定 10 個 Secrets
 前往 GitHub 倉庫 → **Settings → Secrets and variables → Actions → New repository secret**：
@@ -73,14 +70,11 @@
 | :--- | :--- |
 | `APPLE_TEAM_ID` | 你的 10 碼 Apple Team ID |
 | `APP_BUNDLE_ID` | 主 App Bundle ID（如 `com.yourteam.lyricflow`） |
-| `WIDGET_BUNDLE_ID` | Widget Bundle ID（如 `com.yourteam.lyricflow.widget`） |
 | `APP_PROFILE_NAME` | 主 App Provisioning Profile 名稱 |
-| `WIDGET_PROFILE_NAME` | Widget Provisioning Profile 名稱 |
 | `BUILD_CERTIFICATE_BASE64` | `.p12` 憑證的 Base64 字串 |
 | `P12_PASSWORD` | 匯出 `.p12` 時設定的密碼 |
 | `KEYCHAIN_PASSWORD` | 任意自訂臨時密碼（供 CI 建置用） |
 | `APP_PROVISIONING_PROFILE_BASE64` | 主 App `.mobileprovision` 的 Base64 |
-| `WIDGET_PROVISIONING_PROFILE_BASE64` | Widget `.mobileprovision` 的 Base64 |
 | `ASC_API_KEY_BASE64` | App Store Connect `.p8` 的 Base64 |
 | `ASC_KEY_ID` | App Store Connect API Key ID |
 | `ASC_ISSUER_ID` | App Store Connect Issuer ID |

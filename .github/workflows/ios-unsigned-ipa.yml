@@ -14,7 +14,7 @@ jobs:
 
       - name: Select Xcode
         run: |
-          # Prefer a stable Xcode 26 SDK for the Lock Screen Liquid Glass material.
+          # Prefer a stable Xcode 26 SDK for the in-app Liquid Glass controls.
           # Keep the existing runner default if only the compatibility SDK is installed.
           for app in /Applications/Xcode_26*.app; do
             if [[ "$app" =~ /Xcode_26(\.[0-9]+)*\.app$ ]] && [[ -d "$app" ]]; then
@@ -34,7 +34,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build unsigned iOS app (includes Widget & Live Activity extension)
+      - name: Build unsigned iOS app
         run: |
           xcodebuild build \
             -project LyricFlow.xcodeproj \
@@ -51,6 +51,10 @@ jobs:
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/LyricFlow.app"
           test -d "$APP_PATH"
+          if find "$APP_PATH" -name '*.appex' -print -quit | grep -q .; then
+            echo "::error::Unexpected app extension in the main app package"
+            exit 1
+          fi
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           cd build/ipa

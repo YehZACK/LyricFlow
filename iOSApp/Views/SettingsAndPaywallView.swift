@@ -1,4 +1,3 @@
-import WidgetKit
 import StoreKit
 import SwiftUI
 
@@ -9,41 +8,9 @@ struct SettingsAndPaywallView: View {
     @Binding var appearance: AppAppearance
     var embeddedInTab: Bool = false
 
-    @State private var widgetCheck = UUID()
-    @State private var widgetStatus = "點「檢查同步」確認桌面小工具能否讀取目前資料。"
-
     private let appVersion: String = {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.31"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.32"
     }()
-
-    @MainActor private func checkWidget() async {
-        guard SharedStore.container != nil else { widgetStatus = SharedStore.unavailable; return }
-        widgetStatus = "正在檢查桌面小工具…"
-        let installed: Bool? = await withCheckedContinuation { reply in
-            WidgetCenter.shared.getCurrentConfigurations { result in
-                switch result {
-                case .success(let items): reply.resume(returning: items.contains { $0.kind == SharedStore.widgetKind })
-                case .failure: reply.resume(returning: nil)
-                }
-            }
-        }
-        guard !Task.isCancelled else { return }
-        guard let installed else { widgetStatus = "無法查詢小工具，請稍後再試。"; return }
-        guard installed else {
-            widgetStatus = "尚未加入桌面。長按主畫面，點「編輯」→「加入小工具」，搜尋 AurisMUSIC。"
-            return
-        }
-        guard coordinator.refreshHomeWidget() else { widgetStatus = "無法寫入共享資料夾。"; return }
-        widgetStatus = "已送出更新，等待 iOS 執行小工具…"
-        for _ in 0..<20 {
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            if let revision = SharedStore.lastWrite?.revision, SharedStore.acknowledged(revision) {
-                widgetStatus = "已確認桌面小工具讀取資料。實際換句時間由 iOS 排程。"
-                return
-            }
-        }
-        widgetStatus = "資料已寫入，還沒收到小工具回覆。請回主畫面查看，若持續未更新，請檢查小工具簽署。"
-    }
 
     var body: some View {
         @Bindable var coord = coordinator
@@ -72,49 +39,7 @@ struct SettingsAndPaywallView: View {
                         .buttonStyle(.plain)
                     }
 
-                    // 顯示與小工具（從主頁移入）
-                    settingsSection(title: "顯示與小工具") {
-                        HStack(spacing: 13) {
-                            iconBadge(systemName: "square.grid.2x2.fill", color: Color(red: 0.20, green: 0.56, blue: 0.96))
-                            Text("桌面小工具")
-                                .font(.system(size: 16, weight: .regular))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                widgetCheck = UUID()
-                            } label: {
-                                Text("檢查同步")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                            }
-                            .lfOfficialGlassButton(controlSize: .small)
-                        }
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 16)
-
-                        Text(widgetStatus)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 12)
-                            .task(id: widgetCheck) { await checkWidget() }
-
-                        Divider()
-
-                        VStack(alignment: .leading, spacing: 7) {
-                            Toggle("鎖定畫面與動態島歌詞", isOn: $coord.liveEnabled)
-                            Text(coord.liveEnabled ? coord.liveStatus : "開啟一次即可記住。歌詞會顯示在鎖定畫面。")
-                                .font(.footnote).foregroundStyle(.secondary)
-                            if coord.liveEnabled {
-                                Text("iOS 的「永遠允許」需由你選擇。背景暫停時可點歌詞回到 App 同步。")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        Divider()
-
+                    settingsSection(title: "歌詞顯示") {
                         Toggle(isOn: $coord.showTranslation) {
                             HStack(spacing: 13) {
                                 iconBadge(systemName: "character.book.closed.fill", color: LFDesign.accent)
@@ -203,13 +128,10 @@ struct SettingsAndPaywallView: View {
                                     ("歌詞時間有一點點快或慢？", "可在「一般設定 → 全域歌詞延遲」微調毫秒數，也可開啟「為 CarPlay 單獨設定延遲」。個別歌曲亦可在播放器內做 0.5 秒級微調。"),
                                     ("Spotify 無法連線、斷開或無法控制進度？", "請至「設定 → 連結音樂 → 綁定 / 登入 Spotify 帳號」確認 Client ID 與 Redirect URI（lyricflow://spotify-callback）設定正確。部分 Spotify 遠端控制功能（例如跳轉進度）依帳號方案與裝置狀態而定。"),
                                     ("識歌模式（Shazam）為什麼不能暫停或切歌？", "識歌模式僅透過麥克風辨識環境音樂並調整本機歌詞時間軸，無法遙控外部音源播放器；一般播放模式下則不會為了動畫開啟麥克風。"),
-                                    ("桌面小工具沒有顯示或沒跟著換句？", "請長按主畫面 → 左上角「編輯／＋」→ 搜尋 AurisMUSIC 加入小工具，再回設定頁「顯示與小工具 → 檢查同步」確認 App Group 資料寫入與讀取狀態。實際換句與動畫時機由 iOS WidgetKit 排程，系統可能會延遲或合併更新。"),
-                                    ("鎖定畫面與動態島歌詞中斷或過期？", "可在「顯示與小工具」開啟「鎖定畫面與動態島歌詞」（預設關閉，開啟後會記住）。目前為本機 ActivityKit 機制（無 APNs 伺服器），App 進入背景過久、系統節流或權限未設為「永遠允許」時可能暫停更新，點一下歌詞回 App 即可重新同步。"),
                                     ("右上角的 ms 延遲與 MB/s 代表什麼？", "延遲（ms）是測試 LRCLIB 歌詞服務首頁的回應中位數（綠＜90、橘 90–219、紅≧220），不代表 5G 訊號強度。「全機估算 ↓ MB/s」包含裝置上所有 App 的下載流量，無法單獨拆出 Apple Music 或 Spotify 流量。"),
                                     ("左上角橘色呼吸燈代表已經連上伺服器嗎？", "橘燈表示「目前正在播放且未判定離線」的同步狀態提示，並非伺服器的即時連線證明。外圈顏色代表音樂來源（Apple Music 珊瑚紅、Spotify 翡翠綠、Shazam 寶藍），收音機內的 CD 旋轉則代表播放中。"),
                                     ("清除歌詞快取會刪掉偏好設定或本機歌詞嗎？", "不會。清除只會移除自動下載的歌詞快取，並顯示清除前後的空間大小；單曲時間微調、偏好設定與舊版匯入的本機歌詞都會保留。"),
                                     ("為什麼主畫面是淺色，但全螢幕播放器還是深色？", "這是刻意設計：主頁與設定會跟隨系統／淺色／深色，而全螢幕播放器（經典封面與歌詞模式）固定深色，以保留封面取色與閱讀對比。"),
-                                    ("使用自簽工具（如 Sideloadly）安裝後小工具無效？", "重簽時主 App 與 Widget Extension 必須保留相同的 App Group（group.com.yehzack.lyricsflowz）與一致的憑證權限，否則兩者無法共用歌詞資料。"),
                                     ("為什麼星星不會同步到 Apple Music？", "Apple Music 寫入喜好項目需要付費開發者金鑰驗證，目前星星僅作本機標記用途。")
                                 ]
                             )

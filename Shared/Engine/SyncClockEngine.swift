@@ -8,7 +8,7 @@ public final class SyncClockEngine: @unchecked Sendable {
     private let routeStoreKey = "lyricflow_audio_route_offsets_v1"
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = SharedStore.sharedDefaults) {
+    public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 

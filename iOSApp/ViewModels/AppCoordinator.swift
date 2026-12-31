@@ -9,29 +9,6 @@ enum RadioCommand { case shuffle, playPause, previous, next }
 @MainActor
 @Observable
 public final class AppCoordinator {
-    @ObservationIgnored private let liveManager = LiveActivityManager()
-    var liveStatus = ""
-    var liveEnabled = UserDefaults.standard.bool(forKey: "auris.live.enabled") {
-        didSet {
-            UserDefaults.standard.set(liveEnabled, forKey: "auris.live.enabled")
-            liveManager.reset()
-            tickSync()
-        }
-    }
-
-    private func updateLiveLyrics() {
-        if !liveEnabled {
-            _ = liveManager.sync(enabled: false, song: nil, doc: nil, index: nil, position: 0, translate: false, artworkRev: liveArtworkRevision, now: Date())
-            return
-        }
-        updateWidgetThumbnail()
-        let now = Date()
-        let position = snapshot?.currentPosition(at: now, offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs) ?? 0
-        let message = liveManager.sync(enabled: liveEnabled, song: snapshot, doc: lyrics,
-            index: activeLineIndex, position: position, translate: showTranslation && !isChineseSong, artworkRev: liveArtworkRevision, now: now)
-        if !message.isEmpty && liveStatus != message { liveStatus = message }
-    }
-
     // Public UI State
     public var selectedSource: MusicSource = .appleMusic
     public var snapshot: PlaybackSnapshot?
@@ -42,9 +19,7 @@ public final class AppCoordinator {
     var canTranslate: Bool { lyrics?.hasDisplayableLyrics == true && !isChineseSong }
     public var candidateLyrics: [LyricsDocument] = []
     public var activeLineIndex: Int?
-    public var showTranslation: Bool = true {
-        didSet { if showTranslation != oldValue { syncSharedStore() } }
-    }
+    public var showTranslation: Bool = true
     public var pipEnabled: Bool = false
     public var statusMessage: String = "尚未播放音樂"
 
@@ -96,13 +71,7 @@ public final class AppCoordinator {
     @ObservationIgnored private var inBackground = false
     public func handleScenePhase(_ phase: ScenePhase) {
         inBackground = phase == .background
-        if inBackground {
-            pendingWidgetWrite?.cancel()
-            tickSync()
-            _ = publishWidget(force: false)
-        }
         if phase == .active {
-            liveManager.reset()
             if selectedSource == .appleMusic { appleMusic.emitSnapshot() }
             tickSync()
         }
@@ -121,7 +90,6 @@ public final class AppCoordinator {
         wireCallbacks()
         observeAudioRouteChanges()
         startTicker()
-        Task { await LyricActivityAttributes.endPreviousSessions() }
     }
 
     public func attachModelContext(_ context: ModelContext) {
@@ -187,43 +155,6 @@ public final class AppCoordinator {
         case .shazam:
             statusMessage = "準備辨識歌曲..."
         }
-        syncSharedStore()
-    }
-
-    @ObservationIgnored private var pendingWidgetWrite: Task<Void, Never>?
-    @ObservationIgnored private var widgetThumbnail: Data?
-    @ObservationIgnored private var thumbnailSource: UIImage?
-    @ObservationIgnored private var liveArtworkRevision: Int = 0
-
-    @discardableResult
-    public func refreshHomeWidget() -> Bool {
-        if selectedSource == .appleMusic { appleMusic.emitSnapshot() }
-        pendingWidgetWrite?.cancel()
-        tickSync()
-        return publishWidget(force: true)
-    }
-
-    private func updateWidgetThumbnail() {
-        guard thumbnailSource !== artworkImage else { return }
-        thumbnailSource = artworkImage
-        guard let image = artworkImage else {
-            widgetThumbnail = nil
-            SharedStore.writeLiveArtwork(nil)
-            liveArtworkRevision += 1
-            return
-        }
-        let targetSide: CGFloat = 180
-        let scale = min(targetSide / max(image.size.width, 1), targetSide / max(image.size.height, 1), 1.0)
-        let newSize = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
-        let thumb = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: newSize))
-        }
-        widgetThumbnail = thumb.jpegData(compressionQuality: 0.72)
-        SharedStore.writeLiveArtwork(widgetThumbnail)
-        liveArtworkRevision += 1
     }
 
     public func togglePiP() {
@@ -251,7 +182,6 @@ public final class AppCoordinator {
 
     private func timingChanged() {
         syncActiveLine()
-        syncSharedStore()
     }
 
     public func markCurrentTrackInstrumental(_ flag: Bool) {
@@ -260,7 +190,6 @@ public final class AppCoordinator {
             lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
         }
         saveCurrentTrackPreference()
-        syncSharedStore()
     }
 
     // A rejected match is independent of instrumental status and saved local files.
@@ -586,7 +515,6 @@ public final class AppCoordinator {
             )
         }
         tickSync()
-        syncSharedStore()
     }
 
     public func toggleFavorite() {
@@ -605,7 +533,6 @@ public final class AppCoordinator {
                let img = UIImage(data: data), self.snapshot?.artworkURLString == urlString,
                self.snapshot?.source != .appleMusic {
                 self.applyArtwork(img)
-                self.syncSharedStore()
             }
         }
     }
@@ -710,7 +637,6 @@ public final class AppCoordinator {
             activeLineIndex = nil
             lastLoadedTrackKey = nil
             statusMessage = "目前沒有正在播放的音樂"
-            syncSharedStore()
             return
         }
 
@@ -722,7 +648,7 @@ public final class AppCoordinator {
             lastLoadedTrackKey = key
             lyricLoadTask?.cancel()
             translationTask?.cancel()
-            // Immediately clear previous track's lyrics so the player and widgets never show stale lyrics
+            // Immediately clear previous track's lyrics so the player never shows stale lyrics
             lyrics = nil
             candidateLyrics = []
             activeLineIndex = nil
@@ -749,7 +675,6 @@ public final class AppCoordinator {
 
         // Apply seeks and pauses before publishing the new snapshot.
         syncActiveLine()
-        syncSharedStore()
     }
 
     private func loadLyricsForTrack(_ snap: PlaybackSnapshot, trackKey: String) async {
@@ -758,7 +683,6 @@ public final class AppCoordinator {
         trackOffsetMs = preference?.offsetMilliseconds ?? 0
         isFavorite = preference?.isFavorite ?? false
         guard !coverOnly(snap) else {
-            syncSharedStore()
             return
         }
         let match = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration)
@@ -772,7 +696,6 @@ public final class AppCoordinator {
 
             if pref.isInstrumental {
                 lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
-                syncSharedStore()
                 return
             }
             if let data = pref.cachedLyricsJSON,
@@ -780,7 +703,6 @@ public final class AppCoordinator {
                 guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
                 lyrics = cached.originalIfChinese
                 tickSync()
-                syncSharedStore()
                 // Backfill translation if previously cached without translation!
                 triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
                 return
@@ -800,7 +722,6 @@ public final class AppCoordinator {
         candidateLyrics = candidates
         lyrics = candidates.first?.originalIfChinese
         tickSync()
-        syncSharedStore()
         if let first = candidates.first {
             saveCurrentTrackPreference(cachedDoc: first.originalIfChinese)
             triggerTranslationIfNeeded(for: first, trackKey: trackKey)
@@ -816,7 +737,6 @@ public final class AppCoordinator {
             guard !Task.isCancelled, self.lastLoadedTrackKey == trackKey else { return }
             self.lyrics = translated
             self.saveCurrentTrackPreference(cachedDoc: translated)
-            self.syncSharedStore()
         }
     }
 
@@ -841,7 +761,6 @@ public final class AppCoordinator {
             }
         }
         syncActiveLine()
-        updateLiveLyrics()
     }
 
     private func syncActiveLine() {
@@ -858,26 +777,6 @@ public final class AppCoordinator {
                 pipController.updateLyric(primaryText: text, secondaryText: currentTranslatedText)
             }
         }
-    }
-
-    private func syncSharedStore() {
-        pendingWidgetWrite?.cancel()
-        pendingWidgetWrite = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            _ = self?.publishWidget(force: false)
-        }
-    }
-
-    private func publishWidget(force: Bool) -> Bool {
-        updateWidgetThumbnail()
-        let state = WidgetPlayback(
-            snapshot: snapshot,
-            lyrics: lyrics,
-            totalOffsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs,
-            showTranslation: showTranslation && !isChineseSong,
-            artwork: widgetThumbnail
-        )
-        return SharedStore.publish(state, force: force)
     }
 
     // MARK: - SwiftData Persistence

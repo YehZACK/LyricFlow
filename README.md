@@ -1,6 +1,10 @@
 # AurisMUSIC
 
-**v2.0.29（Build 37）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.32（Build 40）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+
+## 2.0.32 升級說明
+
+本版僅封裝 iOS 主程式，歌詞顯示與翻譯可在「設定 → 歌詞顯示」調整。裝置個別校正值改存 App 本機，舊版共用區的數值不會自動轉移。全域、單曲與「為 CarPlay 單獨設定延遲」的設定維持原儲存方式。
 
 ## 首頁與收音機
 
@@ -53,7 +57,7 @@ swiftc iOSApp/Services/CoverLayout.swift Tests/CoverLayoutChecks.swift -o /tmp/A
 
 ### 開發測試
 
-使用安裝 Xcode 的 Mac 可在專案根目錄執行下列歌詞解析與舊版資料相容測試。測試檔位於 App 與 Widget 的來源目錄之外。
+使用安裝 Xcode 的 Mac 可在專案根目錄執行下列歌詞解析與舊版資料相容測試。測試檔位於 App 來源目錄之外。
 
 ```sh
 xcrun swiftc -parse-as-library Shared/Models/LyricModels.swift Shared/Engine/LyricsParser.swift iOSApp/Services/ImportedLyrics.swift Tests/ImportChecks.swift -o /tmp/AurisMUSIC-ImportChecks
@@ -68,7 +72,7 @@ xcrun swiftc -parse-as-library Shared/Models/LyricModels.swift Shared/Engine/Lyr
 
 ## 主要功能
 
-- 中文歌只顯示原文，略過自動翻譯與內建譯文。鎖定畫面與動態島歌詞可在設定啟用。
+- 中文歌只顯示原文，略過自動翻譯與內建譯文。
 
 - 歌詞下緣提早淡出，手動捲動時放寬可視範圍。直向歌詞右上角以三根底部對齊的小音柱顯示低、中、高頻，顏色隨專輯調整。音波不會啟動麥克風。系統音樂庫允許讀取的本機無保護音檔透過 FFT 分析（35–250 Hz、250–2000 Hz、2–15 kHz）。串流、受保護曲目與其他無法讀取的音源採用播放進度和歌詞時間模擬，並非實測頻譜。
 
@@ -76,7 +80,7 @@ xcrun swiftc -parse-as-library Shared/Models/LyricModels.swift Shared/Engine/Lyr
 - 歌詞搜尋會把曲目資料傳給 Better Lyrics、LRCLIB、網易雲、QQ 音樂、酷狗和酷我。Spotify 模式另嘗試匿名 Beautiful Lyrics。第三方介面可能因地區、授權或格式異動而失效。
 - 先比對歌名、主要藝人及片長（容許 3 秒），再依片長誤差、逐字時間、內建翻譯排序。未找到誤差 1 秒內的結果時，透過 iTunes 台美日韓目錄核對相同曲目 ID，再用別名重試最多兩組。無可靠結果仍顯示專輯。可點「⋯ → 重新搜尋歌詞」略過快取。
 - 全螢幕提詞機採動態封面光暈背景與 Liquid Glass 介面，支援雙語繁中翻譯、橫向分割畫面、間奏三點過場動畫，以及歌名緩停跑馬燈。
-- 提供桌面小工具與實驗性的 macOS 懸浮條目標。
+- 提供實驗性的 macOS 懸浮條目標。
 
 ## 驗收與建置
 
@@ -110,7 +114,7 @@ xcodegen generate
 open LyricFlow.xcodeproj
 ```
 
-- Bundle ID 目前預設為 `com.yehzack.lyricsflowz`，App Group 為 `group.com.yehzack.lyricsflowz`。如果要用自己的帳號簽署，請在 `project.yml` 填入你的 `DEVELOPMENT_TEAM`，並同步修改 Bundle ID、App Group（`.entitlements` 與 `Shared/Engine/SharedStore.swift`）。
+- iOS App 預設 Bundle ID 為 `com.yehzack.lyricsflowz`。使用自己的帳號簽署時，請在 `project.yml` 設定 `DEVELOPMENT_TEAM` 和主程式的 Bundle ID。
 - Spotify 串接不需要改程式碼，建置完成後直接到 App 內的「設定」填入自己的 Client ID 並登入即可。
 
 ### Windows（GitHub Actions 雲端打包）
@@ -125,26 +129,6 @@ open LyricFlow.xcodeproj
 ## 音樂服務圖示
 
 Apple Music、Spotify 和 Shazam 的標誌取自 [Simple Icons](https://github.com/simple-icons/simple-icons/tree/bdb4f106a53f2468024038146b41b590200caa87/icons) 的 `applemusic.svg`、`spotify.svg` 和 `shazam.svg`。專案保留原始向量路徑，另加入配色和底板。圖庫採用 [CC0 1.0](https://github.com/simple-icons/simple-icons/blob/bdb4f106a53f2468024038146b41b590200caa87/LICENSE.md)。各品牌商標屬其權利人所有，僅用於識別所連結的服務。
-
-## 桌面歌詞小工具
-
-1. 安裝後打開 AurisMUSIC，播放一首有同步歌詞的歌。在 iPhone 桌面長按空白處，選擇「編輯 → 加入小工具 → AurisMUSIC 歌詞」，選小、中或大型。
-2. 在「設定 → 桌面小工具」點「檢查同步」。成功訊息表示小工具已讀到最新一份資料。若只顯示已寫入，請返回主畫面等候系統排程。若共享資料夾無法使用，檢查簽署後的 App 和 PlugIns 內的小工具是否都有 group.com.yehzack.lyricsflowz 權限。未簽署 IPA 重新簽署時需要保留小工具與 App Groups。
-3. 檢查前奏、暫停、拖曳、切歌、第 40 句後的換句、中文原文、外語翻譯和無歌詞模式。測試 iOS 26 一般與透明外觀、降低透明度和減少動態效果。舊版系統使用半透明材質。
-4. App 依最近的播放時鐘排整首歌的 WidgetKit 時間軸。預排不代表 iOS 會逐句準時重繪。系統可能延遲、合併或跳過動畫。當 App 被暫停，外部播放器的跳轉、暫停或切歌可能尚未同步，返回 App 可重新校時。
-
-離線排程測試可在 Mac 上執行以下指令。
-
-```sh
-swiftc Shared/Models/LyricModels.swift Shared/Engine/WidgetPlayback.swift Tests/WidgetPlaybackChecks.swift -o /tmp/widget-checks && /tmp/widget-checks
-```
-
-## 即時動態與互動測試
-
-- 在「設定 → 顯示與小工具」開啟「鎖定畫面與動態島歌詞」。預設關閉，選擇存在本機。播放有同步歌詞的歌曲，確認鎖定畫面單句上滑，長按動態島檢查完整句子。切歌應沿用同一個活動。關閉開關應結束活動。
-- 測試有逐字標記及只有逐句標記的歌曲。左右文字分段移動，無逐字資料時依句長估算。暫停、快轉、倒退後對照播放器。不同步可調整歌詞偏移。
-- 鎖定超過 30 秒後測試 App 被暫停時的過期提示。此版本只在 App 能執行時本機更新，沒有 APNs 後端。系統可能限制更新、要求重新授權或結束活動。點過期提示返回 App 重新同步。
-- 有同步歌詞時點桌面小工具的封面切換專輯資訊，再點一次恢復歌詞。不同尺寸共用選擇，其他實例於下次刷新套用。
 
 ## 2.0.27 播放器轉場驗收
 

@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "2.0.31"
-    CURRENT_PROJECT_VERSION: "39"
+    MARKETING_VERSION: "2.0.32"
+    CURRENT_PROJECT_VERSION: "40"
     DEVELOPMENT_TEAM: "YOUR_TEAM_ID"
 
 targets:
@@ -26,50 +26,27 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.yehzack.lyricsflowz
         INFOPLIST_KEY_CFBundleDisplayName: "AurisMUSIC"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_NSAppleMusicUsageDescription: "AurisMUSIC 需要存取音樂播放狀態，以便在主畫面與桌面小工具中同步顯示目前播放歌曲的歌詞。"
+        INFOPLIST_KEY_NSAppleMusicUsageDescription: "AurisMUSIC 需要存取音樂播放狀態，以便在 App 內同步顯示目前播放歌曲的歌詞。"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "僅在您手動開啟「識歌模式」時使用麥克風辨識環境音樂，音訊不會被儲存或上傳至第三方伺服器。"
-        CODE_SIGN_ENTITLEMENTS: iOSApp/LyricFlow.entitlements
     info:
       path: iOSApp/Info.plist
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleDisplayName: "AurisMUSIC"
         CADisableMinimumFrameDurationOnPhone: true
-        NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: com.yehzack.lyricsflowz.spotify
             CFBundleURLSchemes:
               - lyricflow
-        NSAppleMusicUsageDescription: "AurisMUSIC 需要存取音樂播放狀態，以便在主畫面與桌面小工具中同步顯示目前播放歌曲的歌詞。"
+        NSAppleMusicUsageDescription: "AurisMUSIC 需要存取音樂播放狀態，以便在 App 內同步顯示目前播放歌曲的歌詞。"
         NSMicrophoneUsageDescription: "僅在您手動開啟「識歌模式」時使用麥克風辨識環境音樂，音訊不會被儲存或上傳至第三方伺服器。"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-    dependencies:
-      - target: LyricFlowWidgetExtension
-        embed: true
     scheme:
       storeKitConfiguration: LyricFlow.storekit
-
-  LyricFlowWidgetExtension:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Shared
-      - path: WidgetExtension
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.yehzack.lyricsflowz.widget
-        CODE_SIGN_ENTITLEMENTS: WidgetExtension/LyricFlowWidgetExtension.entitlements
-    info:
-      path: WidgetExtension/Info.plist
-      properties:
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleDisplayName: "AurisMUSIC 小工具"
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
   LyricFlowMac:
     type: application
