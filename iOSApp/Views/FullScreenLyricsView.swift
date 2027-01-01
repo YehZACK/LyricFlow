@@ -37,7 +37,13 @@ struct FullScreenLyricsView: View {
     // The presenting dashboard supplies its resolved appearance. Keep it separate
     // from the temporary dark presentation used by the album-colored lyrics.
     let appScheme: ColorScheme
-    var usesSystemZoom = false
+    let usesSystemZoom: Bool
+
+    init(appScheme: ColorScheme, entry: PlayerEntry, usesSystemZoom: Bool = false) {
+        self.appScheme = appScheme
+        self.usesSystemZoom = usesSystemZoom
+        _page = State(initialValue: entry.initialPage)
+    }
 
     private var coverLayout: CoverLayout { coordinator.artworkPalette.coverLayout }
     private var resolvedCoverStyle: CoverStyle { .classic }
@@ -71,11 +77,11 @@ struct FullScreenLyricsView: View {
     @State private var isUserScrollingLyrics: Bool = false
     @State private var scrollIdleTask: Task<Void, Never>?
     @State private var showQueueSheet: Bool = false
-    @State private var prefersLyrics = true
+    @State private var page: PlayerPage
     private var hasLyrics: Bool {
         !coordinator.isMarkedInstrumental && coordinator.lyrics?.hasDisplayableLyrics == true
     }
-    private var showLyricsMode: Bool { prefersLyrics && hasLyrics }
+    private var showLyricsMode: Bool { page.displaysLyrics(available: hasLyrics) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var importTarget: PlaybackSnapshot?
@@ -85,7 +91,6 @@ struct FullScreenLyricsView: View {
     var body: some View {
         GeometryReader { safeGeo in
             let isLandscape = safeGeo.size.width > safeGeo.size.height
-            let displaysLyrics = isLandscape ? hasLyrics : showLyricsMode
             // Both lyrics and cover player stay fixed dark so light/dark system appearance never washes out the player.
             let scheme: ColorScheme = .dark
 
@@ -96,7 +101,7 @@ struct FullScreenLyricsView: View {
             let fullHeight = safeGeo.size.height + safeGeo.safeAreaInsets.top + safeGeo.safeAreaInsets.bottom
 
             ZStack(alignment: .topLeading) {
-                albumColorBackdrop(size: CGSize(width: fullWidth, height: fullHeight), displaysLyrics: displaysLyrics)
+                albumColorBackdrop(size: CGSize(width: fullWidth, height: fullHeight), displaysLyrics: showLyricsMode)
                     .frame(width: fullWidth, height: fullHeight)
                     .clipped()
                     .allowsHitTesting(false)
@@ -320,7 +325,7 @@ struct FullScreenLyricsView: View {
         controlsAutoHideTask?.cancel()
         scrollIdleTask?.cancel()
         withAnimation(modeAnimation) {
-            prefersLyrics.toggle()
+            page = page == .lyrics ? .cover : .lyrics
             showControls = true
         }
         if showLyricsMode { resetControlsAutoHideTimer() }
@@ -343,7 +348,7 @@ struct FullScreenLyricsView: View {
 
     private func resetControlsAutoHideTimer() {
         controlsAutoHideTask?.cancel()
-        guard hasLyrics, !voiceOver else { return }
+        guard showLyricsMode, !voiceOver else { return }
         controlsAutoHideTask = Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
@@ -715,6 +720,11 @@ struct FullScreenLyricsView: View {
 
                         Menu {
                             savedCopyMenu
+                            if hasLyrics {
+                                Button(showLyricsMode ? "顯示專輯封面" : "顯示歌詞") {
+                                    switchPlayerMode()
+                                }
+                            }
                             Button("切回直向模式", systemImage: "rectangle.portrait.rotate") {
                                 toggleOrientation(currentlyLandscape: true)
                             }
@@ -755,41 +765,45 @@ struct FullScreenLyricsView: View {
 
                 // Lyrics canvas with smooth top/bottom fade & tap-to-reveal floating control bar
                 ZStack(alignment: .bottom) {
-                    lyricsScrollCanvas(visible: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .mask {
-                            LinearGradient(
-                                stops: showControls
-                                    ? [
-                                        .init(color: .clear, location: 0.0),
-                                        .init(color: .black, location: 0.06),
-                                        .init(color: .black, location: 0.52),
-                                        .init(color: .clear, location: 0.76),
-                                        .init(color: .clear, location: 1.0)
-                                    ]
-                                    : [
-                                        .init(color: .clear, location: 0.0),
-                                        .init(color: .black, location: 0.06),
-                                        .init(color: .black, location: 0.72),
-                                        .init(color: .clear, location: isUserScrollingLyrics ? 0.98 : 0.90),
-                                        .init(color: .clear, location: 1.0)
-                                    ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        }
-                        .animation(.easeInOut(duration: 0.25), value: showControls)
-                        .clipped()
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if showControls {
-                                hideControlsNow()
-                            } else {
-                                revealControlsAndScheduleHide()
+                    if showLyricsMode {
+                        lyricsScrollCanvas(visible: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .mask {
+                                LinearGradient(
+                                    stops: showControls
+                                        ? [
+                                            .init(color: .clear, location: 0.0),
+                                            .init(color: .black, location: 0.06),
+                                            .init(color: .black, location: 0.52),
+                                            .init(color: .clear, location: 0.76),
+                                            .init(color: .clear, location: 1.0)
+                                        ]
+                                        : [
+                                            .init(color: .clear, location: 0.0),
+                                            .init(color: .black, location: 0.06),
+                                            .init(color: .black, location: 0.72),
+                                            .init(color: .clear, location: isUserScrollingLyrics ? 0.98 : 0.90),
+                                            .init(color: .clear, location: 1.0)
+                                        ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
                             }
-                        }
+                            .animation(.easeInOut(duration: 0.25), value: showControls)
+                            .clipped()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if showControls {
+                                    hideControlsNow()
+                                } else {
+                                    revealControlsAndScheduleHide()
+                                }
+                            }
+                    } else {
+                        Color.clear.allowsHitTesting(false)
+                    }
 
-                    if !hasLyrics || showControls {
+                    if !showLyricsMode || showControls {
                         VStack(spacing: 12) {
                             if let snap = coordinator.snapshot, snap.duration > 0 {
                                 PlaybackProgressBar(

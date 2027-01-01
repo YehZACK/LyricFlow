@@ -1,6 +1,17 @@
 # AurisMUSIC
 
-**v2.0.35（Build 43）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.36（Build 44）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+
+## 2.0.36 首頁播放器入口與月牙修正
+
+- 點首頁收音機上排的封面、歌名或藝人，直接進入大封面。點「即時歌詞」、字幕、翻譯或下方進度條，直接進入歌詞頁。「連結 Spotify」仍會開啟設定。
+- 沒有可用歌詞時顯示封面。從字幕區開啟時，歌詞載入後自動顯示。從封面區開啟則維持封面，仍可按引號切到歌詞。橫向可在「⋯」選單切換。啟動時自動開啟與佇列的入口維持原規則。
+- 外觀切換器的月牙由兩條圓弧接成一個封閉輪廓，避免在缺口處留下白色弧線。保留日蝕金邊與光暈。
+- 實機驗收請來回點兩個入口，試試無歌詞、延遲載入、橫向、減少動態效果與 VoiceOver。深色模式下確認月牙缺口透明。
+
+```sh
+swiftc iOSApp/Views/PlayerEntry.swift Tests/PlayerEntryChecks.swift -o /tmp/AurisEntry && /tmp/AurisEntry
+```
 
 ## 2.0.35 透明導覽與黑膠暫停動畫
 

@@ -144,8 +144,7 @@ struct MainDashboardView: View {
 
     @Namespace private var playerZoom
     @Environment(\.accessibilityReduceMotion) private var reducePlayerMotion
-    @State private var openedFromRadio = false
-    @State private var showFullScreen = false
+    @State private var playerEntry: PlayerEntry?
     @State private var didAutoOpenFullScreen = false
     @State private var showSearchSheet = false
     @State private var isBioExpanded = false
@@ -190,7 +189,7 @@ struct MainDashboardView: View {
             refreshArtistProfile()
             if coordinator.openFullScreenOnLaunch && !didAutoOpenFullScreen {
                 didAutoOpenFullScreen = true
-                showFullScreen = true
+                playerEntry = .automatic
             }
         }
         .onChange(of: coordinator.snapshot?.artist) { _, _ in
@@ -203,13 +202,13 @@ struct MainDashboardView: View {
         .onChange(of: coordinator.snapshot?.album) { _, _ in
             refreshArtistProfile()
         }
-        .fullScreenCover(isPresented: $showFullScreen) {
-            if #available(iOS 18.0, *), openedFromRadio, !reducePlayerMotion {
-                FullScreenLyricsView(appScheme: colorScheme, usesSystemZoom: true)
+        .fullScreenCover(item: $playerEntry) { entry in
+            if #available(iOS 18.0, *), entry.fromRadio, !reducePlayerMotion {
+                FullScreenLyricsView(appScheme: colorScheme, entry: entry, usesSystemZoom: true)
                     .environment(coordinator)
                     .navigationTransition(.zoom(sourceID: "radioDisplay", in: playerZoom))
             } else {
-                FullScreenLyricsView(appScheme: colorScheme)
+                FullScreenLyricsView(appScheme: colorScheme, entry: entry)
                     .environment(coordinator)
             }
         }
@@ -264,7 +263,7 @@ struct MainDashboardView: View {
             .background(LFDesign.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .alert("收音機播放控制", isPresented: Binding(
-                get: { coordinator.radioNotice != nil && !showFullScreen },
+                get: { coordinator.radioNotice != nil && playerEntry == nil },
                 set: { if !$0 { coordinator.radioNotice = nil } }
             )) {
                 Button("好", role: .cancel) { coordinator.radioNotice = nil }
@@ -297,7 +296,7 @@ struct MainDashboardView: View {
     }
 
     private var homeVisible: Bool {
-        dashboardPhase == .active && activeBottomTab == .home && !showFullScreen
+        dashboardPhase == .active && activeBottomTab == .home && playerEntry == nil
     }
 
     private var brandTitle: some View {
@@ -449,17 +448,29 @@ struct MainDashboardView: View {
             )
     }
 
+    private func openPlayer(_ entry: PlayerEntry) {
+        guard playerEntry == nil else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        playerEntry = entry
+    }
+
     private func radioDisplayWindow(isPlaying: Bool) -> some View {
         let screenBase = palette.display.color
         let display = VStack(alignment: .leading, spacing: 12) {
-            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
-                radioTopRow(isPlaying: isPlaying, elapsed: computeElapsed(at: timeline.date))
+            Button {
+                openPlayer(.artwork)
+            } label: {
+                TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                    radioTopRow(isPlaying: isPlaying, elapsed: computeElapsed(at: timeline.date))
+                }
+                .contentShape(Rectangle())
             }
-            radioLyricsPanel
-            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
-                let elapsed = computeElapsed(at: timeline.date)
-                radioProgressBar(progress: computeProgress(elapsed: elapsed), isPlaying: isPlaying)
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("顯示專輯封面")
+            .accessibilityValue(Text(coordinator.snapshot?.title ?? "等待播放音樂"))
+            .accessibilityIdentifier("radio.artwork")
+
+            radioLyricsPanel(isPlaying: isPlaying)
         }
         .padding(12)
         .background(
@@ -471,14 +482,6 @@ struct MainDashboardView: View {
                 .strokeBorder(Color.white.opacity(0.13), lineWidth: 0.7)
                 .allowsHitTesting(false)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onTapGesture {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            openedFromRadio = true
-            showFullScreen = true
-        }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("開啟全螢幕提詞機")
         return Group {
             if #available(iOS 18.0, *) {
                 display.matchedTransitionSource(id: "radioDisplay", in: playerZoom)
@@ -564,13 +567,16 @@ struct MainDashboardView: View {
         .shadow(color: .black.opacity(0.32), radius: 6, y: 3)
     }
 
-    private var radioLyricsPanel: some View {
+    private func radioLyricsPanel(isPlaying: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text("即時歌詞")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.84))
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { openPlayer(.captions) }
+                    .accessibilityHidden(true)
                 if coordinator.selectedSource == .spotify && !coordinator.spotify.isConnected {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -583,16 +589,32 @@ struct MainDashboardView: View {
                 }
             }
 
-            RadioCaption(visible: homeVisible)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.black.opacity(0.24))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5)
-            )
+            Button {
+                openPlayer(.captions)
+            } label: {
+                VStack(spacing: 12) {
+                    RadioCaption(visible: homeVisible)
+                        .padding(12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color.black.opacity(0.24))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5)
+                        )
+                    TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                        let elapsed = computeElapsed(at: timeline.date)
+                        radioProgressBar(progress: computeProgress(elapsed: elapsed), isPlaying: isPlaying)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .multilineTextAlignment(.leading)
+            .accessibilityLabel("顯示即時歌詞")
+            .accessibilityValue(Text(coordinator.currentLineText ?? "目前無歌詞"))
+            .accessibilityIdentifier("radio.captions")
         }
     }
 
@@ -912,8 +934,7 @@ struct MainDashboardView: View {
                 Spacer()
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    openedFromRadio = false
-                    showFullScreen = true
+                    playerEntry = .automatic
                 } label: {
                     Text("開啟播放器")
                         .font(.system(size: 12, weight: .medium))

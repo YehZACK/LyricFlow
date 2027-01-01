@@ -34,3 +34,26 @@ struct EclipseMotion {
     var leftHint: CGFloat { ease(0.70, 0.98) }
     var rightHint: CGFloat { 1 - ease(0.02, 0.30) }
 }
+
+/// Intersection of the two circles, measured from the diagonal joining their
+/// centers. Only the two arcs that bound the illuminated region are rendered.
+struct MoonArcs {
+    let shift: CGFloat
+    let innerRadius: CGFloat
+    let outerAngle: Double
+    let innerAngle: Double
+    let axis = -Double.pi / 4
+
+    init?(radius: CGFloat, fraction: CGFloat) {
+        guard radius > 0, fraction > 0.0001 else { return nil }
+        let t = min(1, fraction)
+        shift = radius * 0.48 * t
+        innerRadius = radius * (1 - 0.12 * t)
+        let distance = Double(shift) * sqrt(2.0)
+        let outer = Double(radius), inner = Double(innerRadius)
+        let x = ((outer - inner) * (outer + inner) + distance * distance) / (2 * distance)
+        let y = sqrt(max(0, outer * outer - x * x))
+        outerAngle = atan2(y, x)
+        innerAngle = atan2(y, x - distance)
+    }
+}

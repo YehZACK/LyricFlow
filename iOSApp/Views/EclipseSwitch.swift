@@ -156,16 +156,18 @@ private struct EclipseGlyph: View {
             if phase.crescent < 1 {
                 context.fill(disc, with: .color(.black.opacity(Double(1 - phase.crescent))))
             }
-            if phase.crescent > 0 {
-                var moon = disc
-                let shift = radius * 0.48 * phase.crescent
-                let shrink = radius * 0.12 * phase.crescent
-                let occluder = bounds.insetBy(dx: shrink, dy: shrink).offsetBy(dx: shift, dy: -shift)
-                moon.addEllipse(in: occluder)
-                context.drawLayer { light in
-                    light.clip(to: disc)
-                    light.fill(moon, with: .color(.white), style: FillStyle(eoFill: true))
-                }
+            if let arc = MoonArcs(radius: radius, fraction: phase.crescent) {
+                // One silhouette and one antialiasing pass. Overlapping a disc
+                // clip and an even-odd fill left a hairline across the cutout.
+                var moon = Path()
+                moon.addArc(center: .zero, radius: radius,
+                            startAngle: .radians(arc.axis + arc.outerAngle),
+                            endAngle: .radians(arc.axis - arc.outerAngle), clockwise: false)
+                moon.addArc(center: CGPoint(x: arc.shift, y: -arc.shift), radius: arc.innerRadius,
+                            startAngle: .radians(arc.axis - arc.innerAngle),
+                            endAngle: .radians(arc.axis + arc.innerAngle), clockwise: true)
+                moon.closeSubpath()
+                context.fill(moon, with: .color(.white))
             }
             if phase.glint > 0 {
                 // The diamond glides along the upper-right limb in either direction.
