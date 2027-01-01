@@ -10,16 +10,6 @@ public enum PlaybackRepeatMode: String, Sendable, Equatable {
     case one
 }
 
-public struct AudioFormatInfo: Sendable, Equatable {
-    public let label: String
-    public let iconName: String
-
-    public init(label: String, iconName: String = "waveform") {
-        self.label = label
-        self.iconName = iconName
-    }
-}
-
 public struct TrackCreditsInfo: Sendable, Equatable {
     public let composer: String?
     public let album: String?
@@ -246,12 +236,13 @@ public final class AppleMusicMonitor {
     /// MusicKit reports availability, not the codec or output of the external player.
     private func syncAudioFormat(for item: MPMediaItem) {
         let storeID = item.playbackStoreID
-        let identity = "\(storeID)|\(item.persistentID)|\(item.title ?? "")"
+        let local = !item.isCloudItem && !item.hasProtectedAsset && item.assetURL != nil
+        let identity = "\(storeID)|\(item.persistentID)|\(item.title ?? "")|\(local)"
         guard identity != lastFormatIdentity else { return }
         lastFormatIdentity = identity
         audioFormatTask?.cancel()
-        onAudioFormatChanged?(nil)
-        guard !storeID.isEmpty, storeID != "0", MusicAuthorization.currentStatus == .authorized else { return }
+        onAudioFormatChanged?(.appleMusic(localFile: local))
+        guard !local, !storeID.isEmpty, storeID != "0", MusicAuthorization.currentStatus == .authorized else { return }
         audioFormatTask = Task { [weak self] in
             do {
                 let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(storeID))
@@ -265,9 +256,9 @@ public final class AppleMusicMonitor {
                 else if variants.contains(.lossless) { name = "無損" }
                 else if variants.contains(.dolbyAudio) { name = "杜比音訊" }
                 else { return }
-                self.onAudioFormatChanged?(AudioFormatInfo(label: "目錄支援 · " + name, iconName: "waveform"))
+                self.onAudioFormatChanged?(.appleMusic(localFile: false, catalogFormat: name))
             } catch {
-                // No reliable catalog metadata. Leave the badge hidden.
+                // Keep the service badge even when the catalog is unavailable.
             }
         }
     }

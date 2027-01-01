@@ -26,12 +26,15 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     private var playingID: String?
     private var currentArtist: SpotifyArtist?
 
+    func primaryArtist(for trackID: String) -> SpotifyArtist? {
+        guard !trackID.isEmpty, trackID == playingID else { return nil }
+        return currentArtist
+    }
+
     func profileLink(for name: String, trackID: String?) -> URL? {
-        guard let trackID, trackID == playingID, let artist = currentArtist,
-              artist.name.caseInsensitiveCompare(name) == .orderedSame,
-              let id = artist.id, id.range(of: #"^[A-Za-z0-9]{22}$"#, options: .regularExpression) != nil
-        else { return nil }
-        return URL(string: "https://open.spotify.com/artist/" + id)
+        guard let trackID, let artist = primaryArtist(for: trackID),
+              artist.name.caseInsensitiveCompare(name) == .orderedSame else { return nil }
+        return artist.profileURL
     }
     private var readID = UUID()
     private let session = URLSession(configuration: .ephemeral, delegate: SpotifyRedirectPolicy(), delegateQueue: nil)
@@ -444,10 +447,6 @@ private struct SpotifyTrack: Decodable {
     let album: SpotifyAlbum
 }
 
-private struct SpotifyArtist: Decodable {
-    let id: String?
-    let name: String
-}
 private struct SpotifyAlbum: Decodable {
     let name: String
     let images: [SpotifyImage]

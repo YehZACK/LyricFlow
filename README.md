@@ -1,6 +1,16 @@
 # AurisMUSIC
 
-**v2.0.36（Build 44）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.37（Build 45）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+
+## 2.0.37 Spotify 藝人頁與 Apple Music 播放模式
+
+- Spotify 模式下，主頁「藝人頁」使用目前曲目的第一位藝人 ID。優先開 Spotify App，無法開啟時前往同一位藝人的 Spotify 網頁。未取得有效 ID 時顯示「Spotify 搜尋」。切回 Apple Music 後仍使用原本的藝人連結。
+- 全螢幕播放器進度條下方會顯示「Apple Music 串流模式」。這是播放來源標示，無法據此判定當下網路流量或輸出音質。受保護的離線下載也可能顯示此模式。有本機資產網址、無保護且非雲端的曲目顯示「Apple Music 本機音訊」。畫面空間足夠時會附上目錄支援的格式。
+- 實機檢查請切換 Spotify 與 Apple Music，測試多人合作曲、暫停和換歌。確認進度條在直向、橫向、歌詞和封面模式下的時間與服務標籤皆可閱讀。
+
+```sh
+xcrun swiftc Shared/Models/LyricModels.swift iOSApp/Services/PlaybackPresentation.swift Tests/PlaybackPresentationChecks.swift -o /tmp/AurisPresentation && /tmp/AurisPresentation
+```
 
 ## 2.0.36 首頁播放器入口與月牙修正
 
@@ -58,7 +68,7 @@ xcrun swiftc Shared/Models/LyricModels.swift Shared/Engine/SyncClockEngine.swift
 
 - 首頁使用純文字 AurisMUSIC 字標。播放器在歌詞載入前、沒有可顯示的文字或標記純音樂時，會顯示大封面與播放控制。可從「⋯」重新搜尋歌詞。前奏和間奏仍保留歌詞畫面。
 
-- 「藝人頁」開啟藝人資料。「提供者」的「查看作品」開啟目前歌曲或收錄專輯，無法確認時以藝人與歌名搜尋 Apple Music。藝人卡片已移除粉絲數。
+- 「藝人頁」依照播放來源開啟藝人資料。「提供者」的「查看作品」開啟目前歌曲或收錄專輯，無法確認時以藝人與歌名搜尋 Apple Music。藝人卡片已移除粉絲數。
 
 - 底部左邊是主頁，右邊是設定。兩顆獨立按鈕在 iOS 26 使用系統玻璃樣式，舊版使用半透明材質。分享分頁已移除。
 - 點「設定 → 外觀 → 收音機配色」選擇六款預設色或任意不透明顏色。選色立即套用並儲存。機身標籤跟著亮度切換黑白，按鍵與歌詞視窗使用獨立底色。要復原可點「還原預設酒紅色」。
@@ -69,7 +79,7 @@ xcrun swiftc Shared/Models/LyricModels.swift Shared/Engine/SyncClockEngine.swift
 
 - **Spotify 使用者請重新授權一次。** 舊版查詢部分歌詞時可能把存取權杖送至第三方。如果曾使用此功能，建議先到 Spotify 帳戶管理應用程式，撤銷當時授權的 App 存取權。更新後首次啟動會移除原有 UserDefaults 權杖。新授權存在本機 Keychain，解除綁定時刪除。Beautiful Lyrics 僅在 Spotify 模式用公開曲目 ID 嘗試匿名查詢，要求授權時略過。所有歌詞服務均不接收 Spotify 權杖。
 - 使用 Spotify Premium 且有作用中的可控裝置時，點歌詞和拖動時間軸會送出跳轉，播放器回報後才更新位置。無法跳轉時有提示。識歌模式仍只能校正本機歌詞。
-- Apple Music 的「目錄支援」代表該曲目 ID 的目錄資訊，實際串流音質取決於系統播放端。沒有可靠資料就不顯示。音訊波形為視覺動畫。
+- Apple Music 的「目錄支援」代表該曲目 ID 的目錄資訊，實際串流音質取決於系統播放端。查不到目錄格式時仍保留播放模式。音訊波形為視覺動畫。
 - 主頁保留復古收音機與藝人卡。點收音機歌詞視窗進入播放器。網路欄優先顯示 iOS 可讀取的實體介面下載速率估算，包含 Apple Music、Spotify 與其他軟體，無法拆分各自流量。介面切換、計數不可用或取樣不足時，改標「App 資料」，只計近一秒完成的歌詞、翻譯、藝人資料及圖片網路回應（1 MB = 1,000,000 bytes）。App 資料不計快取或外部音樂串流。點按可檢查累計流量與歌詞服務延遲。
 - 藝人資料使用 MusicKit、iTunes、Deezer 和 Wikipedia，歌名與藝人名稱可能用於線上查詢。已有 Apple Music 權限時優先使用目錄藝人圖，取不到則依序嘗試 Wikidata 連結的 Spotify 藝人圖、YouTube 頻道預覽、同名 Deezer 圖片、維基百科及專輯封面。無法確認平台 ID 時跳過該來源。唱片中央使用裝置端 Vision 偵測照片中的臉部位置，盡量讓多人合照的臉部落在圓形內。
 

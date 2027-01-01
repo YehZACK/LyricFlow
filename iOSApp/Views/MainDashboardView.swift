@@ -674,7 +674,7 @@ struct MainDashboardView: View {
     private var artistDiscoverySection: some View {
         if let snap = coordinator.snapshot, !snap.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             VStack(spacing: LFDesign.sectionSpacing) {
-                artistProfileCard(info: artistService.currentInfo, fallbackArtist: snap.artist)
+                artistProfileCard(info: artistService.currentInfo, snapshot: snap)
                 trackCreditsCard(info: artistService.currentInfo, snapshot: snap)
                 if let releases = artistService.currentInfo?.topReleases, !releases.isEmpty {
                     topReleasesCard(releases: releases, artistName: artistService.currentInfo?.artistName ?? snap.artist)
@@ -701,8 +701,13 @@ struct MainDashboardView: View {
         }
     }
 
-    private func artistProfileCard(info: ArtistProfileInfo?, fallbackArtist: String) -> some View {
-        let displayName = info?.artistName ?? fallbackArtist
+    private func artistProfileCard(info: ArtistProfileInfo?, snapshot: PlaybackSnapshot) -> some View {
+        let source = coordinator.selectedSource
+        let spotify = source == .spotify && snapshot.source == .spotify
+            ? coordinator.spotify.primaryArtist(for: snapshot.trackID) : nil
+        let displayName = spotify?.name ?? info?.artistName ?? snapshot.artist
+        let page = ArtistPage(source: source, spotify: spotify, name: displayName,
+                              apple: info?.appleMusicURL, wiki: info?.wikiURL)
         return VStack(alignment: .leading, spacing: 0) {
             ArtistVinyl(info: info, visible: homeVisible && !showSearchSheet)
 
@@ -735,17 +740,24 @@ struct MainDashboardView: View {
 
                     Spacer(minLength: 4)
 
-                    if let targetURL = info?.appleMusicURL ?? info?.wikiURL {
+                    if let page {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            openURL(targetURL)
+                            if let appURL = page.appURL {
+                                openURL(appURL) { opened in
+                                    if !opened { openURL(page.webURL) }
+                                }
+                            } else {
+                                openURL(page.webURL)
+                            }
                         } label: {
-                            Text(info?.appleMusicURL != nil ? "藝人頁" : "維基")
+                            Text(page.title)
                                 .font(.system(size: 12, weight: .semibold))
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 2)
                         }
                         .lfOfficialGlassButton(controlSize: .small)
+                        .accessibilityLabel(Text(source == .spotify ? "Spotify " + displayName + "，" + page.title : page.title))
                     }
                 }
 

@@ -1817,9 +1817,12 @@ private struct PlaybackProgressBar: View {
                         HStack(spacing: 4) {
                             Image(systemName: fmt.iconName)
                                 .font(.system(size: 10, weight: .bold))
-                            Text(fmt.label)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .lineLimit(1)
+                            ViewThatFits(in: .horizontal) {
+                                Text(fmt.fullLabel).fixedSize(horizontal: true, vertical: false)
+                                Text(fmt.label).minimumScaleFactor(0.78)
+                            }
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(1)
                         }
                         .foregroundStyle(Color.white.opacity(0.86))
                         .padding(.horizontal, 9)
@@ -1828,6 +1831,9 @@ private struct PlaybackProgressBar: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(Color.white.opacity(0.14))
                         )
+                        .padding(.horizontal, 48)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(fmt.fullLabel))
                         .transition(.opacity.combined(with: .scale(scale: 0.94)))
                     }
                 }
