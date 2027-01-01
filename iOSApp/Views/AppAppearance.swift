@@ -25,6 +25,7 @@ struct AppearancePicker: View {
     @Binding var selection: AppAppearance
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @GestureState private var drag = DragState.idle
 
     private enum DragState {
@@ -44,28 +45,23 @@ struct AppearancePicker: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            GeometryReader { proxy in
-                let width = proxy.size.width
-                let travel = EclipseSwitch.travel(in: width)
-                EclipseSwitch(progress: position)
-                    .animation(animation, value: position)
-                    .contentShape(Capsule())
-                    .onTapGesture(coordinateSpace: .local) { point in
-                        selection = point.x < width / 2 ? .light : .dark
-                    }
-                    .simultaneousGesture(slide(travel: travel))
-            }
-            .aspectRatio(2.42, contentMode: .fit)
-            .frame(maxWidth: 320)
-            .environment(\.layoutDirection, .leftToRight)
-            .accessibilityRepresentation {
-                HStack {
-                    option(.light, active: !dark)
-                    option(.dark, active: dark)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        VStack(spacing: 0) {
+            layout {
+                Label {
+                    Text("顯示模式")
+                } icon: {
+                    Image(systemName: "sun.max.fill")
+                        .foregroundStyle(.orange)
+                        .frame(width: 28)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                switchControl
             }
-
+            .padding(.vertical, 8)
+            Divider()
             Toggle(isOn: automatic) {
                 Label {
                     Text(AppAppearance.system.title)
@@ -75,12 +71,32 @@ struct AppearancePicker: View {
                         .frame(width: 28)
                 }
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 52)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 6)
         .sensoryFeedback(.selection, trigger: selection)
+    }
+
+    private var switchControl: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let travel = EclipseSwitch.travel(in: width)
+            EclipseSwitch(progress: position)
+                .animation(animation, value: position)
+                .contentShape(Capsule())
+                .onTapGesture(coordinateSpace: .local) { point in
+                    selection = point.x < width / 2 ? .light : .dark
+                }
+                .simultaneousGesture(slide(travel: travel))
+        }
+        .frame(width: 136, height: 52)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityRepresentation {
+            HStack {
+                option(.light, active: !dark)
+                option(.dark, active: dark)
+            }
+        }
     }
 
     private var animation: Animation? {

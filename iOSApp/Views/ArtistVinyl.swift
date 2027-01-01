@@ -14,6 +14,7 @@ struct ArtistVinyl: View {
     @AppStorage(Pressing.finish) private var finish = VinylFinish.liquid
     @AppStorage(Pressing.tint) private var rgb = Pressing.mint
     @AppStorage(Pressing.motion) private var motion = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing = false
     @State private var inViewport = false
     let info: ArtistProfileInfo?
@@ -22,6 +23,10 @@ struct ArtistVinyl: View {
 
     var body: some View {
         let tint = RadioRGB(rgb)
+        let track = coordinator.snapshot
+        let playing = preview || track?.isPlaying == true
+        let duration = track?.duration ?? 0
+        let progress = !preview && duration > 0 ? (track?.currentPosition() ?? 0) / duration : 0.45
         GeometryReader { proxy in
             let d = min(proxy.size.width * 0.67, proxy.size.height - 32)
             let shown = proxy.frame(in: .global).intersects(UIScreen.main.bounds)
@@ -29,23 +34,23 @@ struct ArtistVinyl: View {
                 RadialGradient(colors: [tint.mixed(with: RadioRGB(0x2D3039), fraction: 0.42).color,
                                         tint.mixed(with: RadioRGB(0x14141B), fraction: 0.84).color],
                                center: .center, startRadius: 18, endRadius: proxy.size.width * 0.65)
-                ZStack {
-                    VinylSurface(finish: finish, tint: tint, visible: visible && inViewport && !editing,
-                                 playing: preview || coordinator.snapshot?.isPlaying == true, motionEnabled: motion)
-                    label
-                        .frame(width: d * 0.505, height: d * 0.505)
-                        .clipShape(Circle())
-                        .overlay(Circle().strokeBorder(.white.opacity(0.32), lineWidth: 0.7))
-                        .padding(3)
-                        .background(.black.opacity(0.5), in: Circle())
-                        .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
-                }
-                .frame(width: d, height: d)
-                .offset(y: 5)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("藝人黑膠，\(finish.name)")
-                Tonearm(size: d)
-                    .offset(x: d * 0.56, y: -d * 0.31)
+                let center = label
+                    .frame(width: d * 0.505, height: d * 0.505)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(.black.opacity(0.22), lineWidth: 0.7))
+                    .padding(3)
+                    .background(.black.opacity(0.5), in: Circle())
+                    .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
+                VinylSurface(finish: finish, tint: tint, visible: visible && inViewport && !editing,
+                             playing: playing, motionEnabled: motion, label: center)
+                    .frame(width: d, height: d)
+                    .scaleEffect(playing || reduceMotion ? 1 : 0.955)
+                    .offset(y: 5)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.36), value: playing)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("藝人黑膠，\(finish.name)")
+                Tonearm(size: d, playing: playing, progress: progress, reduceMotion: reduceMotion)
+                    .offset(x: d * 0.545, y: -d * 0.324)
                     .accessibilityHidden(true)
                 if !preview {
                     chrome
@@ -120,7 +125,12 @@ struct ArtistVinyl: View {
 
 private struct Tonearm: View {
     let size: CGFloat
+    let playing: Bool
+    let progress: Double
+    let reduceMotion: Bool
+
     var body: some View {
+        let angle = VinylMotion.armDegrees(playing: playing, progress: progress)
         let metal = LinearGradient(colors: [.gray, .white, Color(white: 0.66), Color(white: 0.32)],
                                    startPoint: .leading, endPoint: .trailing)
         ZStack {
@@ -132,10 +142,18 @@ private struct Tonearm: View {
                 RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.12))
                     .frame(width: size * 0.065, height: size * 0.105)
                     .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(.white.opacity(0.18)))
-                    .rotationEffect(.degrees(10))
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(Color(white: 0.08))
+                            .frame(width: size * 0.012, height: size * 0.04)
+                            .offset(y: size * 0.025)
+                    }
+                    .rotationEffect(.degrees(14))
             }
-            .offset(y: size * 0.285)
-            .rotationEffect(.degrees(24))
+            // The stationary screw is the pivot, not the rod's midpoint.
+            .rotationEffect(.degrees(angle), anchor: .top)
+            .offset(y: size * 0.2925)
+            .shadow(color: .black.opacity(playing ? 0.3 : 0.45), radius: playing ? 1 : 3, y: playing ? 1 : 3)
+            .animation(reduceMotion ? nil : .smooth(duration: playing ? 0.38 : 0.33), value: angle)
             Circle().fill(LinearGradient(colors: [Color(white: 0.28), Color(white: 0.055)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                 .frame(width: size * 0.123, height: size * 0.123)

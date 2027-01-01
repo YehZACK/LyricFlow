@@ -19,7 +19,7 @@ struct ArtistBanner: View {
                         Image(uiImage: portrait.image)
                             .resizable().scaledToFill()
                             .frame(width: proxy.size.width, height: proxy.size.height)
-                            .blur(radius: 22).brightness(-0.18)
+                            .blur(radius: 12, opaque: true).brightness(-0.32)
                     }
                     Image(uiImage: portrait.image)
                         .resizable()
@@ -170,6 +170,28 @@ private struct Portrait {
         return await decode(data)
     }
 
+    private static func unpaddedPortrait(_ image: CGImage) -> CGImage? {
+        let n = VinylPortraitMat.side
+        let short = CGFloat(min(image.width, image.height))
+        let scale = CGFloat(n) / short
+        let w = CGFloat(image.width) * scale, h = CGFloat(image.height) * scale
+        var pixels = [UInt8](repeating: 0, count: n * n * 4)
+        let rendered = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            let flags = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            guard let ctx = CGContext(data: buffer.baseAddress, width: n, height: n,
+                                      bitsPerComponent: 8, bytesPerRow: n * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: flags) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(image, in: CGRect(x: (CGFloat(n) - w) / 2, y: (CGFloat(n) - h) / 2, width: w, height: h))
+            return true
+        }
+        guard rendered, let fraction = VinylPortraitMat.fraction(pixels) else { return nil }
+        let side = floor(short * fraction)
+        return image.cropping(to: CGRect(x: floor((CGFloat(image.width) - side) / 2),
+                                         y: floor((CGFloat(image.height) - side) / 2),
+                                         width: side, height: side))
+    }
+
     static func decode(_ data: Data) async -> Portrait? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
@@ -179,6 +201,10 @@ private struct Portrait {
         ]
         guard let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               bitmap.width >= 300, bitmap.height >= 180 else { return nil }
+        if let centered = unpaddedPortrait(bitmap) {
+            // Already composed for a circle. Re-centering on a face exposes the mat again.
+            return Portrait(image: UIImage(cgImage: centered), faces: nil)
+        }
         let detect = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cgImage: bitmap, options: [:]).perform([detect])
         var bounds = CGRect.null

@@ -11,7 +11,7 @@ struct EclipseSwitch: View, Animatable {
         set { progress = newValue }
     }
 
-    private static let inset: CGFloat = 6
+    private static let inset: CGFloat = 4
 
     static func travel(in width: CGFloat) -> CGFloat {
         max(1, width / 2 - inset)
@@ -38,7 +38,7 @@ struct EclipseSwitch: View, Animatable {
 
     private func hint(_ symbol: String, color: Color, amount: CGFloat, height: CGFloat) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: height * 0.26, weight: .light))
+            .font(.system(size: height * 0.39, weight: .regular))
             .foregroundStyle(color)
             .opacity(Double(amount) * (contrast == .increased ? 1 : 0.72))
     }
@@ -84,10 +84,10 @@ struct EclipseSwitch: View, Animatable {
                     Capsule().strokeBorder(phase.night > 0.5 ? Color.white : Color.black, lineWidth: 1.5)
                 }
             }
-            .shadow(color: .black.opacity(0.24), radius: 5, y: 3)
+            .shadow(color: .black.opacity(0.24), radius: 3, y: 1.5)
             .overlay {
                 EclipseGlyph(phase: phase)
-                    .frame(width: height * 0.56, height: height * 0.56)
+                    .frame(width: height * 1.08, height: height * 1.08)
                     .allowsHitTesting(false)
             }
     }
@@ -118,7 +118,7 @@ private struct EclipseGlyph: View {
 
     var body: some View {
         Canvas { context, size in
-            let radius = size.width * (0.19 + 0.115 * (1 - phase.rays))
+            let radius = size.width * (0.121 + 0.078 * (1 - phase.rays))
             let gold = Color(red: 1, green: 0.85, blue: 0.55)
             context.translateBy(x: size.width / 2, y: size.height / 2)
             let bounds = CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)
@@ -127,22 +127,30 @@ private struct EclipseGlyph: View {
                 var rays = Path()
                 for index in 0..<8 {
                     let angle = CGFloat(index) * .pi / 4
-                    let start = radius + size.width * 0.10 * phase.rays
-                    let end = start + size.width * 0.10 * phase.rays
+                    let start = radius + size.width * 0.057 * phase.rays
+                    let end = start + size.width * 0.057 * phase.rays
                     rays.move(to: CGPoint(x: cos(angle) * start, y: sin(angle) * start))
                     rays.addLine(to: CGPoint(x: cos(angle) * end, y: sin(angle) * end))
                 }
-                let line = StrokeStyle(lineWidth: size.width * 0.047 * phase.rays, lineCap: .round)
+                let line = StrokeStyle(lineWidth: size.width * 0.035 * phase.rays, lineCap: .round)
                 context.stroke(rays, with: .color(.black), style: line)
                 context.stroke(rays, with: .color(gold.opacity(Double(phase.halo))), style: line)
             }
             if phase.halo > 0 {
-                let ring = gold.opacity(Double(phase.halo))
-                context.drawLayer { glow in
-                    glow.addFilter(.blur(radius: radius * 0.35))
-                    glow.stroke(disc, with: .color(ring), lineWidth: radius * 0.37)
-                }
-                context.stroke(disc, with: .color(ring), lineWidth: radius * 0.18)
+                // Fade completely before the canvas edge, even at peak bloom.
+                let reach = radius * 2.18
+                let opacity = Double(phase.halo)
+                let glow = Gradient(stops: [
+                    .init(color: gold.opacity(0.82 * opacity), location: 0.45),
+                    .init(color: gold.opacity(0.43 * opacity), location: 0.52),
+                    .init(color: gold.opacity(0.16 * opacity), location: 0.64),
+                    .init(color: gold.opacity(0.04 * opacity), location: 0.82),
+                    .init(color: gold.opacity(0), location: 1)
+                ])
+                let area = CGRect(x: -reach, y: -reach, width: reach * 2, height: reach * 2)
+                context.fill(Path(ellipseIn: area), with: .radialGradient(
+                    glow, center: .zero, startRadius: 0, endRadius: reach))
+                context.stroke(disc, with: .color(gold.opacity(opacity)), lineWidth: 1.55)
             }
             // Slide the dark occluder diagonally off the disc, leaving a true cutout.
             if phase.crescent < 1 {
@@ -160,13 +168,27 @@ private struct EclipseGlyph: View {
                 }
             }
             if phase.glint > 0 {
-                let p = CGPoint(x: radius * 0.707, y: -radius * 0.707)
-                let flare = radius * 0.72 * phase.glint
+                // The diamond glides along the upper-right limb in either direction.
+                let angle = -CGFloat.pi / 4 + (phase.progress - 0.5) * 2.8
+                let distance = radius + 0.32
+                let p = CGPoint(x: cos(angle) * distance, y: sin(angle) * distance)
+                let intensity = Double(phase.glint)
+                let flare = radius * 0.93
                 let area = CGRect(x: p.x - flare, y: p.y - flare, width: 2 * flare, height: 2 * flare)
                 context.fill(Path(ellipseIn: area), with: .radialGradient(
-                    Gradient(colors: [.white, gold.opacity(0.48), .clear]),
+                    Gradient(colors: [.white.opacity(intensity), gold.opacity(0.36 * intensity), gold.opacity(0)]),
                     center: p, startRadius: 0, endRadius: flare
                 ))
+                context.translateBy(x: p.x, y: p.y)
+                context.rotate(by: .radians(Double(angle)))
+                let length = flare * phase.glint
+                var star = Path()
+                star.move(to: CGPoint(x: -length * 0.48, y: 0))
+                for tip in [CGPoint(x: 0, y: -length * 0.45), CGPoint(x: length, y: 0),
+                            CGPoint(x: 0, y: length * 0.45), CGPoint(x: -length * 0.48, y: 0)] {
+                    star.addQuadCurve(to: tip, control: .zero)
+                }
+                context.fill(star, with: .color(.white.opacity(intensity)))
             }
         }
     }

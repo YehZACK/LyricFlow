@@ -155,20 +155,20 @@ struct MainDashboardView: View {
     @State private var artistService = ArtistInfoService.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                homeTabContent
-                    .opacity(activeBottomTab == .home ? 1 : 0)
-                    .allowsHitTesting(activeBottomTab == .home)
-                    .accessibilityHidden(activeBottomTab != .home)
-                if activeBottomTab == .settings {
-                    SettingsAndPaywallView(appearance: $appearance, embeddedInTab: true)
-                        .environment(coordinator)
-                }
+        ZStack {
+            homeTabContent
+                .opacity(activeBottomTab == .home ? 1 : 0)
+                .allowsHitTesting(activeBottomTab == .home)
+                .accessibilityHidden(activeBottomTab != .home)
+            if activeBottomTab == .settings {
+                SettingsAndPaywallView(appearance: $appearance, embeddedInTab: true)
+                    .environment(coordinator)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Scroll underneath the two lenses. The inset reserves their measured
+        // height at the end of each scroll view without painting a footer.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
                 cornerButton(.home)
                 Spacer(minLength: 16)
@@ -177,7 +177,6 @@ struct MainDashboardView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 8)
             .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(1)
         }
         .background(LFDesign.canvas.ignoresSafeArea())
         .task(id: homeVisible) {

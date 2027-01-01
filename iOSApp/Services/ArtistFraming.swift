@@ -44,3 +44,43 @@ struct ArtistFraming {
         needsBackdrop = padded
     }
 }
+
+/// Some social previews are already circular portraits on a pale or transparent
+/// mat. Detect the repeated circular edge, not just the brightness of the photo.
+enum VinylPortraitMat {
+    static let side = 128
+
+    /// Input is the central square in premultiplied RGBA. Return the fraction
+    /// of the shorter side to keep, leaving the source asset untouched.
+    static func fraction(_ pixels: [UInt8]) -> CGFloat? {
+        guard pixels.count == side * side * 4 else { return nil }
+        let half = side / 2
+        func blank(_ x: Int, _ y: Int) -> Bool {
+            let i = (y * side + x) * 4
+            if pixels[i + 3] < 24 { return true }
+            let r = pixels[i], g = pixels[i + 1], b = pixels[i + 2]
+            let low = min(r, g, b)
+            return low >= 226 && max(r, g, b) - low <= 16
+        }
+        var radii: [Int] = []
+        for ray in 0..<48 {
+            let angle = Double(ray) * .pi / 24
+            let dx = cos(angle), dy = sin(angle)
+            for radius in stride(from: half - 1, through: half / 3, by: -1) {
+                let x = Int(Double(half) + dx * Double(radius))
+                let y = Int(Double(half) + dy * Double(radius))
+                if !blank(x, y) {
+                    radii.append(radius)
+                    break
+                }
+            }
+        }
+        guard radii.count >= 32 else { return nil }
+        radii.sort()
+        let edge = radii[radii.count / 2]
+        guard (26...60).contains(edge),
+              radii.filter({ abs($0 - edge) <= 2 }).count >= 28 else { return nil }
+        // Inset just past the JPEG/antialiasing fringe.
+        return CGFloat(edge - 1) / CGFloat(half)
+    }
+}

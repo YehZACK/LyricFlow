@@ -2,19 +2,21 @@ import Combine
 import CoreMotion
 import SwiftUI
 
-/// Only the annulus updates. The label, grooves and tonearm are separate layers.
-struct VinylSurface: View {
+/// Keep the label and record on the same motor. The arm pivots independently.
+struct VinylSurface<Label: View>: View {
     let finish: VinylFinish
     let tint: RadioRGB
     let visible: Bool
     let playing: Bool
     let motionEnabled: Bool
+    let label: Label
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var phase
     @State private var movement = VinylMotion()
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     private struct Mode: Equatable {
+        let active: Bool
         let spin: Bool
         let sense: Bool
         let lowPower: Bool
@@ -22,13 +24,15 @@ struct VinylSurface: View {
 
     var body: some View {
         let active = visible && phase == .active && !reduce
-        let mode = Mode(spin: active && playing, sense: active && motionEnabled && finish.reactive,
+        let mode = Mode(active: active, spin: active && playing,
+                        sense: active && playing && motionEnabled && finish.reactive,
                         lowPower: lowPower)
         let surface = VinylPaint(finish: finish, tint: tint, state: movement)
         Canvas { context, size in
             surface.draw(&context, diameter: size.width)
         }
         .overlay { RecordGrooves() }
+        .overlay { label.rotationEffect(.radians(movement.phase)) }
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(Color.white.opacity(0.38), lineWidth: 0.8))
         .shadow(color: .black.opacity(0.45), radius: 9, x: 0, y: 7)
@@ -40,7 +44,11 @@ struct VinylSurface: View {
     }
 
     @MainActor private func run(_ mode: Mode) async {
-        guard mode.spin || mode.sense else { return }
+        guard mode.active else {
+            movement.stopMotor()
+            return
+        }
+        guard mode.spin || movement.speed > 0 else { return }
         let interval = 1.0 / (mode.lowPower ? 15.0 : 30.0)
         let sensor = mode.sense ? CMMotionManager() : nil
         if let sensor, sensor.isDeviceMotionAvailable {
@@ -48,7 +56,6 @@ struct VinylSurface: View {
             sensor.startDeviceMotionUpdates()
         }
         defer { sensor?.stopDeviceMotionUpdates() }
-        guard mode.spin || sensor?.isDeviceMotionActive == true else { return }
         var previous = ProcessInfo.processInfo.systemUptime
         while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(interval)) } catch { return }
@@ -68,6 +75,7 @@ struct VinylSurface: View {
             movement.advance(dt: now - previous, spinning: mode.spin, gx: x, gy: y,
                              ax: ax, ay: ay, az: a?.z ?? 0)
             previous = now
+            if !mode.spin && movement.speed == 0 { return }
         }
     }
 }
