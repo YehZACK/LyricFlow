@@ -1,6 +1,19 @@
 # AurisMUSIC
 
-**v2.0.33（Build 41）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.34（Build 42）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+
+## 2.0.34 日蝕外觀切換
+
+在「設定 → 外觀」點左側太陽切到淺色，點右側月亮切到深色。也可左右拖曳玻璃滑塊，光芒會收成金色日蝕再露出月牙。放開後才提交外觀。開啟下方「跟隨系統」就會配合 iPhone 自動切換。關閉時保留目前顏色。沿用既有的 `lf_appearance` 偏好，播放器維持固定深色。
+
+- iOS 26 採用 SwiftUI 原生互動式 Liquid Glass。舊版改用系統材質。開啟「降低透明度」時使用實色滑塊。開啟「減少動態效果」時取消自動滑動轉場。
+- 實機檢查請在設定頁快速連點、慢拖、折返和上下捲動，確認捲動不改變主題。打開「跟隨系統」後切換 iPhone 深淺色，再手動指定外觀並重新啟動。以 VoiceOver 檢查淺色、深色及跟隨系統三個操作。
+
+在專案根目錄執行動畫參數及拖曳判定測試。
+
+```sh
+swiftc iOSApp/Views/EclipseMotion.swift Tests/EclipseMotionChecks.swift -o /tmp/AurisEclipse && /tmp/AurisEclipse
+```
 
 ## 2.0.33 主頁字幕與藝人黑膠
 
