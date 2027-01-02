@@ -459,7 +459,7 @@ public final class AppleMusicMonitor {
         let expectedPos = snap.currentPosition(at: sampledAt, offsetMs: 0)
         let drift = abs(posNow - expectedPos)
 
-        if (snap.duration <= 0 && item.playbackDuration > 0) || snap.trackID != newID || snap.title != title || snap.artist != (item.artist ?? "")
+        if (snap.duration <= 0 && item.playbackDuration > 0) || snap.trackID != newID || snap.storeID != item.playbackStoreID || snap.album != (item.albumTitle ?? "") || snap.title != title || snap.artist != (item.artist ?? "")
             || snap.isPlaying != isPlayingNow || drift > 0.125 {
             emitSnapshot()
         } else {

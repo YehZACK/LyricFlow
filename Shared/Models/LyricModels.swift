@@ -76,6 +76,8 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
     public let trackTitle: String
     public let artist: String
     public let duration: TimeInterval
+    public var releaseAlbum: String?
+    public var timingRevision: Int?
     public let sourceName: String
     public var lines: [LyricLine]
     public let isSynced: Bool
@@ -86,6 +88,7 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
         trackTitle: String,
         artist: String,
         duration: TimeInterval,
+        releaseAlbum: String? = nil,
         sourceName: String,
         lines: [LyricLine],
         isSynced: Bool,
@@ -95,6 +98,7 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
         self.trackTitle = trackTitle
         self.artist = artist
         self.duration = duration
+        self.releaseAlbum = releaseAlbum
         self.sourceName = sourceName
         self.lines = lines
         self.isSynced = isSynced

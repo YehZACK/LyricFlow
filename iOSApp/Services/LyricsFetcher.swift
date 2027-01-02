@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public final class LyricsFetcher: Sendable {
     public init() {}
@@ -6,7 +9,7 @@ public final class LyricsFetcher: Sendable {
     public func searchCandidates(title: String, artist: String, album: String = "",
                                  duration: TimeInterval, spotifyID: String? = nil) async -> [LyricsDocument] {
         guard duration.isFinite, duration > 0, !title.isEmpty, !artist.isEmpty else { return [] }
-        let match = LyricMatch(title: title, artist: artist, duration: duration)
+        let match = LyricMatch(title: title, artist: artist, duration: duration, album: album)
         var results = await round(title, artist, album, duration, spotifyID: spotifyID, retry: false)
         // Only a verified result can suppress a localized lookup.
         if !Task.isCancelled && !results.contains(where: { abs($0.duration - duration) <= 1 }) {
@@ -15,26 +18,30 @@ public final class LyricsFetcher: Sendable {
                 let hits = await round(alt.title, alt.artist, "", duration, spotifyID: nil, retry: true)
                 for doc in hits {
                     results.append(LyricsDocument(id: "verified_catalog_\(alt.id)_\(doc.id)",
-                        trackTitle: title, artist: artist, duration: doc.duration, sourceName: doc.sourceName,
+                        trackTitle: title, artist: artist, duration: doc.duration, releaseAlbum: doc.releaseAlbum, sourceName: doc.sourceName,
                         lines: doc.lines, isSynced: true))
                 }
                 if !hits.isEmpty { break }
             }
         }
         guard !Task.isCancelled else { return [] }
-        return Self.ranked(results.filter(match.verified), duration: duration)
+        return Self.ranked(results.filter(match.verified), duration: duration, album: album).map { result in
+            var verified = result
+            verified.timingRevision = LyricMatch.revision
+            return verified
+        }
     }
 
     private func round(_ title: String, _ artist: String, _ album: String, _ duration: Double,
                        spotifyID: String?, retry: Bool) async -> [LyricsDocument] {
         let clean = LyricMatch.base(title)
         let primary = Self.extractPrimaryArtist(artist)
-        let match = LyricMatch(title: title, artist: artist, duration: duration)
-        let service = RegionalLyrics(title: clean, artist: artist, duration: duration)
+        let match = LyricMatch(title: title, artist: artist, duration: duration, album: album)
+        let service = RegionalLyrics(title: clean, artist: artist, duration: duration, album: album)
         return await withTaskGroup(of: [LyricsDocument]?.self) { group in
             group.addTask { await self.fetchFromBetterLyricsTTML(title: clean, baseTitle: clean,
                 artist: artist, primaryArtist: primary, album: album, duration: duration) }
-            group.addTask { await self.fetchFromLRCLIB(title: clean, baseTitle: title,
+            group.addTask { await self.fetchFromLRCLIB(title: clean, baseTitle: title, album: album,
                 artist: artist, primaryArtist: primary, duration: duration) }
             group.addTask { await self.fetchFromNetEase(title: clean, baseTitle: clean,
                 artist: artist, primaryArtist: primary, duration: duration) }
@@ -62,27 +69,42 @@ public final class LyricsFetcher: Sendable {
             group.cancelAll()
             let valid = match.filter(all)
             var docs = valid.filter(match.verified)
+            let references = docs
             for timed in valid where timed.id.hasPrefix("betterlyrics_") {
                 // Match.filter confirmed full text. Never rank an echoed query duration as exact.
-                guard let ref = docs.filter({ LyricMatch.sameBody($0, timed) })
+                let timeline = LyricMatch.Anchors(timed)
+                guard let ref = references.filter({ timeline.agrees(with: LyricMatch.Anchors($0)) })
                     .min(by: { abs($0.duration - duration) < abs($1.duration - duration) }) else { continue }
                 docs.append(LyricsDocument(id: "verified_aligned_" + ref.id, trackTitle: ref.trackTitle,
-                    artist: ref.artist, duration: ref.duration, sourceName: timed.sourceName,
+                    artist: ref.artist, duration: ref.duration, releaseAlbum: ref.releaseAlbum, sourceName: timed.sourceName,
                     lines: timed.lines, isSynced: true))
             }
             return docs
         }
     }
 
-    static func ranked(_ docs: [LyricsDocument], duration: Double) -> [LyricsDocument] {
-        func score(_ doc: LyricsDocument) -> (Double, Int, Int, Int, Int, String) {
+    static func ranked(_ docs: [LyricsDocument], duration: Double, album: String = "") -> [LyricsDocument] {
+        let anchors = docs.map(LyricMatch.Anchors.init)
+        // An aligned copy must never vote for its own reference. Count support
+        // once per provider, not per duplicate search result.
+        func score(_ index: Int) -> (Int, Int, Double, Int, Int, String) {
+            let doc = docs[index]
+            var providers = Set<String>()
+            for j in docs.indices where !docs[j].id.contains("verified_aligned_") {
+                if anchors[index].agrees(with: anchors[j]), let source = docs[j].id.split(separator: "_").dropFirst().first {
+                    providers.insert(String(source))
+                }
+            }
             let words = doc.lines.contains { $0.hasWordTiming }
             let bilingual = doc.vocalLines.contains { $0.translatedText?.isEmpty == false }
             let roles = doc.lines.contains { $0.companions != nil || $0.voice?.agent != nil || $0.voice?.background == true }
-            return (abs(doc.duration - duration), words ? 0 : 1, roles ? 0 : 1, bilingual ? 0 : 1, -doc.lines.count, doc.id)
+            let quality = (words ? 0 : 4) + (roles ? 0 : 2) + (bilingual ? 0 : 1)
+            return (LyricMatch.albumRank(doc, requested: album), -providers.count,
+                    abs(doc.duration - duration), quality, -doc.lines.count, doc.id)
         }
+        let scores = docs.indices.map(score)
         var seen = Set<String>()
-        var sorted = docs.sorted { score($0) < score($1) }.filter { seen.insert($0.id).inserted }
+        var sorted = docs.indices.sorted { scores[$0] < scores[$1] }.map { docs[$0] }.filter { seen.insert($0.id).inserted }
         if var top = sorted.first, !top.isChineseSong,
            let donor = sorted.dropFirst().first(where: { doc in
                doc.vocalLines.contains { $0.translatedText != nil } && LyricMatch.sameBody(doc, top)
@@ -178,6 +200,7 @@ public final class LyricsFetcher: Sendable {
     private func fetchFromLRCLIB(
         title: String,
         baseTitle: String,
+        album: String,
         artist: String,
         primaryArtist: String,
         duration: TimeInterval
@@ -191,7 +214,7 @@ public final class LyricsFetcher: Sendable {
             strictDurationTolerance: nil
         )
 
-        let policy = LyricMatch(title: title, artist: artist, duration: duration)
+        let policy = LyricMatch(title: title, artist: artist, duration: duration, album: album)
         let hasSyncedMatch = results.contains(where: policy.verified)
         if !hasSyncedMatch && (baseTitle != title || primaryArtist != artist), !baseTitle.isEmpty {
             let fallback1 = await queryLRCLIB(
@@ -206,7 +229,7 @@ public final class LyricsFetcher: Sendable {
         }
 
         // Cross-script fallback (e.g. "藤井風" vs "Fujii Kaze", "防彈少年團" vs "BTS"):
-        // query by title only and strictly verify duration within +/- 3.5s
+        // query by title only and strictly verify duration within +/- 2s
         let stillNoSynced = !results.contains(where: policy.verified)
         if stillNoSynced {
             let titleQuery = title
@@ -214,7 +237,7 @@ public final class LyricsFetcher: Sendable {
                 let fallback2 = await queryLRCLIB(
                     queryItems: [URLQueryItem(name: "q", value: titleQuery)],
                     targetDuration: duration,
-                    strictDurationTolerance: duration > 0 ? 3.5 : nil
+                    strictDurationTolerance: duration > 0 ? 2 : nil
                 )
                 results.append(contentsOf: fallback2)
             }
@@ -272,6 +295,7 @@ public final class LyricsFetcher: Sendable {
                     trackTitle: record.trackName,
                     artist: record.artistName,
                     duration: recDur,
+                    releaseAlbum: record.albumName,
                     sourceName: "LRCLIB (\(Self.formatDuration(recDur)))",
                     lines: lines,
                     isSynced: isSynced
@@ -364,7 +388,7 @@ public final class LyricsFetcher: Sendable {
                 if songDur > 0 && duration > 0 && abs(songDur - duration) > maxDurationDelta {
                     continue
                 }
-                guard let doc = await fetchNetEaseLyricDoc(
+                guard var doc = await fetchNetEaseLyricDoc(
                     songID: song.id,
                     title: song.name ?? "",
                     artist: song.performer,
@@ -372,6 +396,7 @@ public final class LyricsFetcher: Sendable {
                 ) else {
                     continue
                 }
+                doc.releaseAlbum = song.album?.name
                 results.append(doc)
             }
             return results
@@ -559,6 +584,7 @@ private struct LRCLibRecord: Decodable {
     let id: Int
     let trackName: String
     let artistName: String
+    let albumName: String?
     let duration: Double?
     let instrumental: Bool?
     let plainLyrics: String?
@@ -571,6 +597,7 @@ private struct NetEaseSearchResponse: Decodable {
             let id: Int
             let name: String?
             let artists: [LyricMatch.Artist]?
+            let album: LyricMatch.Artist?
             var performer: String { artists?.compactMap { $0.name }.joined(separator: ", ") ?? "" }
             let duration: Int?
         }

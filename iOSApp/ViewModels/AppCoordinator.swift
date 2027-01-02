@@ -15,6 +15,7 @@ public final class AppCoordinator {
     public var lyrics: LyricsDocument? {
         didSet {
             isChineseSong = lyrics?.isChineseSong == true
+            tickTask?.cancel()
             vocalTimeline = VocalTimeline(lyrics)
             activeVoiceIDs = []
         }
@@ -92,7 +93,10 @@ public final class AppCoordinator {
     private var translationTask: Task<Void, Never>?
     private var lastLoadedTrackKey: String?
     private var routeObserver: NSObjectProtocol?
-    private var modeSyncTickCounter: Int = 0
+    @ObservationIgnored private var playbackPoll: Task<Void, Never>?
+    @ObservationIgnored private var artworkLoad: Task<Void, Never>?
+    @ObservationIgnored private var deckNavigation = DeckNavigation()
+    private(set) var deckDirection = DeckDirection.next
 
     public init() {
         self.currentRoute = syncClock.currentAudioRoute()
@@ -142,6 +146,8 @@ public final class AppCoordinator {
         lastLoadedTrackKey = nil
 
         snapshot = nil
+        artworkLoad?.cancel()
+        deckNavigation = DeckNavigation()
         lyrics = nil
         candidateLyrics = []
         activeLineIndex = nil
@@ -259,7 +265,7 @@ public final class AppCoordinator {
         )
         guard !Task.isCancelled, !usingImportedLyrics, snapshot?.preferenceKey == snap.preferenceKey else { return }
         guard !coverOnly(snap) else { return }
-        candidateLyrics = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration).filter(result)
+        candidateLyrics = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration, album: snap.album).filter(result)
     }
 
     var usingImportedLyrics: Bool { lyrics?.id.hasPrefix("local_") == true }
@@ -384,6 +390,7 @@ public final class AppCoordinator {
     }
 
     public func previousTrack() {
+        deckNavigation.request(.previous, now: ProcessInfo.processInfo.systemUptime)
         switch selectedSource {
         case .appleMusic:
             appleMusic.previousTrack()
@@ -395,6 +402,7 @@ public final class AppCoordinator {
     }
 
     public func nextTrack() {
+        deckNavigation.request(.next, now: ProcessInfo.processInfo.systemUptime)
         switch selectedSource {
         case .appleMusic:
             appleMusic.nextTrack()
@@ -534,14 +542,14 @@ public final class AppCoordinator {
         }
     }
 
-    private func loadRemoteArtworkIfNeeded(from urlString: String?) {
-        guard let urlString, let url = URL(string: urlString) else { return }
-        Task {
-            if let (data, _) = try? await URLSession.shared.data(from: url),
-               let img = UIImage(data: data), self.snapshot?.artworkURLString == urlString,
-               self.snapshot?.source != .appleMusic {
-                self.applyArtwork(img)
-            }
+    private func loadRemoteArtworkIfNeeded(for track: PlaybackSnapshot) {
+        artworkLoad?.cancel()
+        guard let value = track.artworkURLString, let url = URL(string: value) else { return }
+        artworkLoad = Task { [weak self] in
+            guard let image = await PlayerArtwork.shared.load(url), !Task.isCancelled,
+                  let self, self.snapshot?.preferenceKey == track.preferenceKey,
+                  self.snapshot?.artworkURLString == value else { return }
+            self.applyArtwork(image)
         }
     }
 
@@ -634,9 +642,12 @@ public final class AppCoordinator {
             return
         }
         let gainedDuration = (snapshot?.duration ?? 0) <= 0 && (newSnapshot?.duration ?? 0) > 0
+        let previousKey = snapshot?.preferenceKey
+        let previousURL = snapshot?.artworkURLString
         let previousImportKey = snapshot?.importKey
         snapshot = newSnapshot
         guard let snap = newSnapshot else {
+            artworkLoad?.cancel()
             applyArtwork(nil)
             lyricLoadTask?.cancel()
             translationTask?.cancel()
@@ -651,6 +662,13 @@ public final class AppCoordinator {
         statusMessage = "\(snap.title) — \(snap.artist)"
 
         let key = snap.preferenceKey
+        if previousKey != key {
+            deckDirection = deckNavigation.change(from: previousKey, to: key, now: ProcessInfo.processInfo.systemUptime)
+        }
+        if snap.source != .appleMusic && (previousKey != key || previousURL != snap.artworkURLString) {
+            applyArtwork(nil)
+            loadRemoteArtworkIfNeeded(for: snap)
+        }
         let isNewTrack = gainedDuration || key != lastLoadedTrackKey || previousImportKey != snap.importKey
         if isNewTrack {
             lastLoadedTrackKey = key
@@ -676,11 +694,6 @@ public final class AppCoordinator {
             lyricLoadTask = Task { [weak self] in
                 await self?.loadLyricsForTrack(snap, trackKey: key)
             }
-            if snap.source != .appleMusic {
-                // A new song must not inherit the previous remote cover or its layout.
-                applyArtwork(nil)
-                loadRemoteArtworkIfNeeded(from: snap.artworkURLString)
-            }
             if snap.source == .spotify {
                 Task {
                     if let liked = await spotify.checkIsTrackLiked(trackID: snap.trackID),
@@ -702,7 +715,7 @@ public final class AppCoordinator {
         guard !coverOnly(snap) else {
             return
         }
-        let match = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration)
+        let match = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration, album: snap.album)
         if let data = fetchTrackPreference(trackKey: snap.importKey)?.cachedLyricsJSON,
            let document = try? JSONDecoder().decode(LyricsDocument.self, from: data) {
             applyImportedLyrics(document)
@@ -716,16 +729,13 @@ public final class AppCoordinator {
                 return
             }
             if let data = pref.cachedLyricsJSON,
-               let cached = try? JSONDecoder().decode(LyricsDocument.self, from: data), match.verified(cached) {
+               let cached = try? JSONDecoder().decode(LyricsDocument.self, from: data), match.usableCache(cached),
+               pref.lockedLyricID == nil || pref.lockedLyricID == cached.id {
                 guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
                 lyrics = cached.originalIfChinese
                 tickSync()
-                // Display old aligned caches immediately. Only a verified refresh
-                // of the same alignment can replace them, never an empty result.
-                if !cached.id.contains("verified_aligned_") || cached.lines.contains(where: { $0.voice != nil }) {
-                    triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
-                    return
-                }
+                triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
+                return
             }
         }
 
@@ -741,13 +751,10 @@ public final class AppCoordinator {
         let candidates = match.filter(results)
         candidateLyrics = candidates
         let locked = preference?.lockedLyricID
-        if let cached = lyrics, cached.id.contains("verified_aligned_"),
-           !candidates.contains(where: { $0.id == cached.id && $0.lines.contains(where: { $0.voice != nil }) }) {
-            triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
-            return
-        }
-        let preferred = lyrics?.id ?? locked
-        if let first = candidates.first(where: { $0.id == preferred }) ?? candidates.first {
+        // Never show the old, unvalidated timeline on failure. Keep the user's
+        // selection so it can be recovered when the provider is available.
+        let preferred = locked
+        if let first = preferred == nil ? candidates.first : candidates.first(where: { $0.id == preferred }) {
             lyrics = first.originalIfChinese
             tickSync()
             saveCurrentTrackPreference(cachedDoc: first.originalIfChinese)
@@ -769,38 +776,39 @@ public final class AppCoordinator {
         }
     }
 
+    // The system player needs a drift check even during an instrumental.
+    // Lyrics, in contrast, only wake on a cue, seek, route or state change.
     private func startTicker() {
-        tickTask = Task { [weak self] in
+        playbackPoll = Task { [weak self] in
             while !Task.isCancelled {
-                guard let delay = self?.tickInterval else { break }
-                do { try await Task.sleep(for: .seconds(delay)) } catch { break }
-                guard let self else { break }
-                self.tickSync()
+                guard let delay = self?.pollDelay else { return }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                if let self, self.selectedSource == .appleMusic {
+                    self.appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: self.snapshot)
+                }
             }
         }
     }
 
-    private var tickInterval: TimeInterval {
-        if inBackground { return 0.2 }
-        return SyncClockEngine.nextTick(document: lyrics, index: activeLineIndex, snapshot: snapshot,
-                                         offsetMs: trackOffsetMs + effectiveGlobalAndRouteOffsetMs + defaultLeadOffsetMs)
+    private var pollDelay: Double {
+        if inBackground || selectedSource != .appleMusic { return 1.5 }
+        return snapshot?.isPlaying == true ? 0.35 : 1
     }
 
-    private func tickSync() {
-        if selectedSource == .appleMusic {
-            modeSyncTickCounter += 1
-            if modeSyncTickCounter >= 4 {
-                modeSyncTickCounter = 0
-                appleMusic.pollBackgroundStateIfNeeded(currentSnapshot: snapshot)
-            }
-        }
-        syncActiveLine()
-    }
+    private func tickSync() { syncActiveLine() }
 
     private func syncActiveLine() {
+        tickTask?.cancel()
+        tickTask = nil
         guard let snap = snapshot, let doc = lyrics, !doc.lines.isEmpty else { return }
         let now = Date()
         let offset = trackOffsetMs + defaultLeadOffsetMs + effectiveGlobalAndRouteOffsetMs
+        if snap.isPlaying, let delay = vocalTimeline.nextWake(after: snap.currentPosition(at: now) + offset / 1000) {
+            tickTask = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                if !Task.isCancelled { self?.syncActiveLine() }
+            }
+        }
         let ids = vocalTimeline.activeIDs(at: snap.currentPosition(at: now) + offset / 1000)
         if ids != activeVoiceIDs { activeVoiceIDs = ids }
         let newIndex = syncClock.activeLineIndex(
@@ -825,7 +833,7 @@ public final class AppCoordinator {
               let data = record.cachedLyricsJSON,
               let doc = try? JSONDecoder().decode(LyricsDocument.self, from: data),
               snap.matchesLegacyRecording(doc),
-              LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration).verified(doc)
+              LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration, album: snap.album).verified(doc)
         else { return nil }
         // Move once, never duplicate an ambiguous old setting across services.
         record.trackKey = snap.preferenceKey

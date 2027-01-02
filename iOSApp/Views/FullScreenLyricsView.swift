@@ -45,6 +45,7 @@ struct FullScreenLyricsView: View {
         _page = State(initialValue: entry.initialPage)
     }
 
+    @AppStorage(PlayerPressing.storage) private var pressing = PlayerPressing.smoke
     private var coverLayout: CoverLayout { coordinator.artworkPalette.coverLayout }
     private var resolvedCoverStyle: CoverStyle { .classic }
 
@@ -171,7 +172,9 @@ struct FullScreenLyricsView: View {
                     .frame(width: safeGeo.size.width, height: safeGeo.size.height, alignment: .top)
 
                     // Single persistent hero album artwork — ONE view instance, zero doubling/ghosting on Cover <-> Lyrics morph
-                    portraitHeroArtwork(safeSize: safeGeo.size, dockReservedHeight: dockReservedHeight)
+                    if showLyricsMode || pressing == .cover {
+                        portraitHeroArtwork(safeSize: safeGeo.size, dockReservedHeight: dockReservedHeight)
+                    }
 
                     // Single pinned bottom player dock — NEVER shifts vertically on Cover <-> Lyrics switch
                     if !showLyricsMode || showControls {
@@ -414,6 +417,7 @@ struct FullScreenLyricsView: View {
 
                         // More / Lyric Source Switcher, Font Size & Close Menu
                         Menu {
+                            PressingPicker()
                             savedCopyMenu
                             Button("切換橫向模式", systemImage: "rectangle.landscape.rotate") {
                                 toggleOrientation(currentlyLandscape: false)
@@ -600,7 +604,15 @@ struct FullScreenLyricsView: View {
                 .accessibilityLabel("回到首頁")
                 .accessibilityAddTraits(.isButton)
 
-            coverStage
+            if pressing == .cover {
+                coverStage
+            } else {
+                RecordDeck()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.bottom, 12)
+                    .simultaneousGesture(pullToDismissGesture(isLandscape: false),
+                                         including: usesSystemZoom ? .subviews : .all)
+            }
 
             // Track title & artist + `...` menu anchored cleanly above the stationary bottom dock
             HStack(alignment: .center, spacing: 12) {
@@ -622,6 +634,7 @@ struct FullScreenLyricsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 Menu {
+                    PressingPicker()
                     savedCopyMenu
                     searchLyricsButton
                     if coordinator.canTranslate {
@@ -673,18 +686,25 @@ struct FullScreenLyricsView: View {
         let coverTopInset = max(28, (size.height - artSize) / 2)
 
         return HStack(alignment: .top, spacing: 36) {
-            // Left Column: Vertically centered Apple Music square album cover
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                openMusicApp()
-            } label: {
-                albumThumbnail
+            if pressing != .cover {
+                RecordDeck()
                     .frame(width: artSize, height: artSize)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shadow(color: .black.opacity(0.38), radius: 20, y: 10)
+                    .padding(.top, coverTopInset)
+            } else {
+                // Left Column: Vertically centered Apple Music square album cover
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    openMusicApp()
+                } label: {
+                    albumThumbnail
+                        .frame(width: artSize, height: artSize)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .shadow(color: .black.opacity(0.38), radius: 20, y: 10)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, coverTopInset)
+
             }
-            .buttonStyle(.plain)
-            .padding(.top, coverTopInset)
 
             // Right Column: Header aligned just below cover top | Lyrics | Tap-to-reveal Controls
             VStack(spacing: 0) {
@@ -719,6 +739,7 @@ struct FullScreenLyricsView: View {
                         .accessibilityLabel("切回直向模式")
 
                         Menu {
+                            PressingPicker()
                             savedCopyMenu
                             if hasLyrics {
                                 Button(showLyricsMode ? "顯示專輯封面" : "顯示歌詞") {
@@ -767,6 +788,7 @@ struct FullScreenLyricsView: View {
                 ZStack(alignment: .bottom) {
                     if showLyricsMode {
                         lyricsScrollCanvas(visible: true)
+                            .environment(\.playerLayerHidden, playerPhase != .active)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .mask {
                                 LinearGradient(
@@ -946,6 +968,14 @@ struct FullScreenLyricsView: View {
     @ViewBuilder
     private func albumColorBackdrop(size: CGSize, displaysLyrics: Bool) -> some View {
         let moving = playerPhase == .active && !reduceMotion && coordinator.snapshot?.isPlaying == true
+        if pressing != .cover && (!displaysLyrics || size.width > size.height) {
+            RecordAmbience()
+        } else {
+            standardBackdrop(size: size, displaysLyrics: displaysLyrics, moving: moving)
+        }
+    }
+
+    private func standardBackdrop(size: CGSize, displaysLyrics: Bool, moving: Bool) -> some View {
         ZStack {
             AlbumLyricBackground(
                 artwork: coordinator.blurredArtworkImage,
@@ -1434,12 +1464,6 @@ struct FullScreenLyricsView: View {
             Image(uiImage: img)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
-        } else if let urlStr = coordinator.snapshot?.artworkURLString, let url = URL(string: urlStr) {
-            AsyncImage(url: url) { image in
-                image.resizable().aspectRatio(contentMode: .fill)
-            } placeholder: {
-                placeholderArtwork
-            }
         } else {
             placeholderArtwork
         }
@@ -1457,6 +1481,7 @@ struct FullScreenLyricsView: View {
 }
 
 private struct BeautifulLyricRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.playerLayerHidden) private var layerHidden
     @Environment(\.colorSchemeContrast) private var contrast
     let line: LyricLine
@@ -1560,22 +1585,22 @@ private struct BeautifulLyricRow: View {
     }
 
     var body: some View {
-        let fontSize = isBackgroundVocal ? baseFontSize * 0.78 : baseFontSize
+        let fontSize = isBackgroundVocal ? baseFontSize * 0.76 : baseFontSize
         let rowAlignment: HorizontalAlignment = rightAligned ? .trailing : .leading
         let textAlignment: TextAlignment = rightAligned ? .trailing : .leading
 
         VStack(alignment: rowAlignment, spacing: 6) {
-            if isActive, !disableWordByWord, !line.words.isEmpty, let snapshot {
+            if isActive, !reduced, !layerHidden, !disableWordByWord, !line.words.isEmpty, let snapshot {
                 let rendered = displayText(line.text)
                 // Exact syllable-level sweep ONLY when the lyric source provides real word timestamps
                 TimelineView(.animation(minimumInterval: 1.0 / 60, paused: layerHidden || !snapshot.isPlaying)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
-                    AppleMusicSweepText(
+                    TimedVocalText(
                         line: line,
                         renderedText: rendered,
                         currentPosition: pos,
                         fontSize: fontSize,
-                        textAlignment: textAlignment
+                        trailing: rightAligned, increasedContrast: contrast == .increased
                     )
                 }
             } else {
@@ -1598,82 +1623,13 @@ private struct BeautifulLyricRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: rightAligned ? .trailing : .leading)
-        .scaleEffect(targetScale, anchor: rightAligned ? .trailing : .leading)
-        .offset(y: targetOffsetY)
+        .scaleEffect(reduced ? 1 : targetScale, anchor: rightAligned ? .trailing : .leading)
+        .offset(y: reduced ? 0 : targetOffsetY)
         .blur(radius: targetBlur)
+        .shadow(color: isBackgroundVocal && isActive ? Color.white.opacity(0.24) : .clear, radius: 6)
         .animation(layerHidden ? nil : .spring(duration: 0.44, bounce: 0.05).delay(cascadeDelay), value: activeIndex)
         .animation(layerHidden ? nil : .easeOut(duration: 0.16), value: isActive)
         .animation(.easeOut(duration: 0.24), value: isBrowsing)
-    }
-}
-
-/// Apple Music Sing-style 60fps feathered horizontal glow sweep across wrapped lines.
-private struct AppleMusicSweepText: View {
-    let line: LyricLine
-    let renderedText: String
-    let currentPosition: TimeInterval
-    let fontSize: CGFloat
-    let textAlignment: TextAlignment
-
-    private var normalizedProgress: Double {
-        if !line.words.isEmpty {
-            let totalChars = max(1, line.words.reduce(0) { $0 + $1.text.count })
-            var sungChars: Double = 0
-            for word in line.words {
-                let wLen = Double(word.text.count)
-                if currentPosition >= word.endTime {
-                    sungChars += wLen
-                } else if currentPosition > word.startTime {
-                    let dur = max(0.08, word.endTime - word.startTime)
-                    let frac = min(1.0, max(0.0, (currentPosition - word.startTime) / dur))
-                    sungChars += wLen * frac
-                    break
-                } else {
-                    break
-                }
-            }
-            return min(1.0, max(0.0, sungChars / Double(totalChars)))
-        } else {
-            // Smooth speech/vocal-cadence weighted sweep when only line timestamps are available:
-            // adapts duration to lyric length & adds subtle breathing hesitation across spaces/punctuation.
-            let rawDur = max(0.9, line.endTime - line.startTime)
-            let charBasedCap = max(1.6, Double(line.text.count) * 0.16)
-            let effectiveDur = min(rawDur * 0.86, max(1.0, charBasedCap))
-            let t = min(1.0, max(0.0, (currentPosition - line.startTime) / effectiveDur))
-            // Subtle sinusoidal phrasing ripple mimics natural syllable cadence
-            let smooth = t * t * (3.0 - 2.0 * t)
-            let cadence = 0.03 * sin(t * .pi * 3.0) * (1.0 - t)
-            return min(1.0, max(0.0, smooth + cadence))
-        }
-    }
-
-    var body: some View {
-        let text = renderedText
-        let total = Double(max(1, text.count))
-        let feather = max(3.5, total * 0.14)
-        let head = normalizedProgress * (total + feather)
-
-        let attributed: AttributedString = {
-            var attr = AttributedString(text)
-            var charIndex = 0.0
-            var cursor = attr.startIndex
-            while cursor < attr.endIndex {
-                let next = attr.index(afterCharacter: cursor)
-                let alpha = min(1.0, max(0.0, (head - charIndex) / feather))
-                let opacity = 0.36 + 0.64 * alpha
-                attr[cursor..<next].foregroundColor = Color.white.opacity(opacity)
-                cursor = next
-                charIndex += 1.0
-            }
-            return attr
-        }()
-
-        Text(attributed)
-            .font(.system(size: fontSize, weight: .bold))
-            .tracking(-0.35)
-            .multilineTextAlignment(textAlignment)
-            .lineSpacing(3.5)
-            .shadow(color: Color.white.opacity(0.24), radius: 10)
     }
 }
 

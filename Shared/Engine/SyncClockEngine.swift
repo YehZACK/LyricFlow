@@ -108,10 +108,24 @@ public final class SyncClockEngine: @unchecked Sendable {
 /// A scroll position is a single paragraph, but multiple voices can sing at
 /// once. Index intervals once per document, including those crossing a seek.
 struct VocalTimeline {
+    private var boundaries: [Double] = []
+    func nextWake(after time: Double) -> Double? {
+        var low = 0, high = boundaries.count
+        while low < high {
+            let mid = (low + high) / 2
+            if boundaries[mid] <= time { low = mid + 1 } else { high = mid }
+        }
+        guard low < boundaries.count else { return nil }
+        return max(0.001, min(3600, boundaries[low] - time))
+    }
+
     private var cues: [(line: LyricLine, latestEnd: TimeInterval)] = []
 
     init(_ document: LyricsDocument? = nil) {
         guard let document else { return }
+        boundaries = document.vocalLines.flatMap { line in
+            line.voice == nil ? [line.startTime] : [line.startTime, line.endTime]
+        }.filter { $0.isFinite }.sorted()
         var latest = 0.0
         for line in document.vocalLines.filter({ $0.voice != nil }).sorted(by: { $0.startTime < $1.startTime }) {
             latest = max(latest, line.endTime)

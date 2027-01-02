@@ -9,6 +9,10 @@ struct ArtistBanner: View {
     let info: ArtistProfileInfo
     let spotifyArtist: URL?
     @State private var portrait: Portrait?
+    private var portraitKey: String {
+        [info.artistName, info.appleMusicURL?.absoluteString, spotifyArtist?.absoluteString,
+         info.wikiItem, info.portraitURLs.first?.absoluteString].compactMap { $0 }.joined(separator: "|")
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -31,8 +35,13 @@ struct ArtistBanner: View {
                 .transition(.opacity)
             }
         }
-        .task(id: info) {
-            portrait = nil
+        .task(id: portraitKey) {
+            let key = portraitKey
+            portrait = PortraitCache.shared.value(key)
+            if portrait != nil { return }
+            defer {
+                if !Task.isCancelled, let portrait { PortraitCache.shared.save(portrait, key) }
+            }
             if let apple = await Self.catalogImage(for: info), await display(apple) { return }
             if let applePage = await Self.appleMusicPageImage(for: info.appleMusicURL),
                await display(applePage) { return }
@@ -156,6 +165,24 @@ struct ArtistBanner: View {
             let ratio = Double(art.maximumHeight) / Double(max(1, art.maximumWidth))
             return art.url(width: 1200, height: max(1, Int((1200 * ratio).rounded())))
         } catch { return nil }
+    }
+}
+
+@MainActor private final class PortraitCache {
+    static let shared = PortraitCache()
+    private final class Entry {
+        let photo: Portrait
+        init(_ photo: Portrait) { self.photo = photo }
+    }
+    private let cache = NSCache<NSString, Entry>()
+    private init() {
+        cache.totalCostLimit = 12 * 1024 * 1024
+        cache.countLimit = 8
+    }
+    func value(_ key: String) -> Portrait? { cache.object(forKey: key as NSString)?.photo }
+    func save(_ photo: Portrait, _ key: String) {
+        guard let cg = photo.image.cgImage else { return }
+        cache.setObject(Entry(photo), forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
     }
 }
 

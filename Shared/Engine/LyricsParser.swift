@@ -37,6 +37,11 @@ public enum LyricsParser {
         let lineTagRegex = try? NSRegularExpression(pattern: #"\[(\d{1,2}):(\d{2})(?:[\.:](\d{1,3}))?\]"#)
         let wordTagRegex = try? NSRegularExpression(pattern: #"<(\d{1,2}):(\d{2})(?:[\.:](\d{1,3}))?>([^<]*)"#)
 
+        // LRC positive offsets advance the lyrics relative to the media clock.
+        // Scan once: a producer may write the global tag after the last cue.
+        let offset = raw.range(of: #"(?i)\[offset\s*:\s*[+-]?[0-9]+\s*\]"#, options: [.regularExpression, .backwards])
+            .flatMap { Int(raw[$0].filter { $0.isNumber || $0 == "-" || $0 == "+" }) } ?? 0
+        let advance = Double(offset) / 1000
         var rawEntries: [(time: TimeInterval, text: String, words: [LyricWord])] = []
 
         for line in raw.components(separatedBy: .newlines) {
@@ -75,9 +80,17 @@ public enum LyricsParser {
                 }
             }
 
+            let firstStamp = extractTime(from: nsLine, match: matches[0])
             for m in matches {
                 let timestamp = extractTime(from: nsLine, match: m)
-                rawEntries.append((timestamp, plainText, parsedWords))
+                let shift = timestamp - firstStamp - advance
+                let words = parsedWords.compactMap { word -> LyricWord? in
+                    let start = max(0, word.startTime + shift)
+                    let end = word.endTime + shift
+                    guard end > start, !word.text.isEmpty else { return nil }
+                    return LyricWord(startTime: start, endTime: end, text: word.text)
+                }
+                rawEntries.append((timestamp - advance, plainText, words))
             }
         }
 
@@ -86,7 +99,7 @@ public enum LyricsParser {
         // Merge duplicate timestamps (commonly used for bilingual LRC: line 1 original, line 2 translation)
         var merged: [(time: TimeInterval, text: String, translation: String?, words: [LyricWord])] = []
         for entry in rawEntries {
-            if let last = merged.last, abs(last.time - entry.time) < 0.05 {
+            if let last = merged.last, abs(last.time - entry.time) < 0.0005 {
                 let idx = merged.count - 1
                 merged[idx].translation = entry.text
             } else {
@@ -102,8 +115,8 @@ public enum LyricsParser {
         return filtered.enumerated().map { idx, item in
             let nextStart = (idx + 1 < filtered.count) ? filtered[idx + 1].time : max(item.time + 5.0, defaultDuration)
             return LyricLine(
-                startTime: item.time,
-                endTime: nextStart,
+                startTime: max(0, item.time),
+                endTime: max(0.001, nextStart),
                 text: item.text,
                 translatedText: item.translation,
                 words: item.words
@@ -153,6 +166,9 @@ public enum LyricsParser {
 
 private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
     private(set) var lines: [LyricLine] = []
+    private var fps = 30.0
+    private var ticks = 1.0
+    private var subframes = 1.0
     private var firstSinger: String?
 
     private struct Scope {
@@ -181,6 +197,18 @@ private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
             metadataDepth += 1
             return
         }
+        if elementName == "tt" {
+            func rate(_ key: String) -> Double? {
+                guard let v = Double(attrs["ttp:" + key] ?? attrs[key] ?? ""), v.isFinite, v > 0 else { return nil }
+                return v
+            }
+            let frameRate = rate("frameRate")
+            fps = frameRate ?? 30
+            let ratio = (attrs["ttp:frameRateMultiplier"] ?? "").split(separator: " ").compactMap { Double($0) }
+            if ratio.count == 2, ratio.allSatisfy({ $0.isFinite && $0 > 0 }) { fps *= ratio[0] / ratio[1] }
+            subframes = rate("subFrameRate") ?? 1
+            ticks = rate("tickRate") ?? (frameRate == nil ? 1 : fps * subframes)
+        }
         serial += 1
         var scope = stack.last ?? Scope()
         if let space = attrs["xml:space"] { scope.preserve = space == "preserve" }
@@ -199,13 +227,20 @@ private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
         }
         if let agent, !agent.isEmpty { scope.agent = agent }
         scope.background = scope.background || background
-        if elementName == "p" || elementName == "span" {
+        if elementName == "p" || elementName == "span" || elementName == "div" || elementName == "body" {
             let start = parseTTMLTime(attrs["begin"])
-            if let start { scope.begin = start }
-            if let end = parseTTMLTime(attrs["end"]) { scope.end = end }
+            // Apple-style syllables often contain document clocks, including
+            // seconds with an s suffix. A child starting before its container
+            // instead uses offsets local to that container. Shift both ends.
+            let parent = scope.begin ?? 0
+            let origin = (start ?? parent) < parent ? parent : 0
+            if let start { scope.begin = start + origin }
+            if let end = parseTTMLTime(attrs["end"]) { scope.end = end + origin }
             else if let duration = parseTTMLTime(attrs["dur"]), let begin = scope.begin,
                     (begin + duration).isFinite { scope.end = begin + duration }
             if elementName == "p" {
+                // A missing paragraph begin still takes its first sung word.
+                if start == nil { scope.begin = nil }
                 scope.lane = 0
                 scope.timing = 0
                 paragraph = scope
@@ -319,17 +354,24 @@ private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
 
     private func parseTTMLTime(_ value: String?) -> TimeInterval? {
         guard var value = value?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-        let milliseconds = value.hasSuffix("ms")
-        if milliseconds { value.removeLast(2) }
-        else if value.hasSuffix("s") { value.removeLast() }
-        let components = value.split(separator: ":", omittingEmptySubsequences: false)
-        guard (1...3).contains(components.count) else { return nil }
-        var seconds = 0.0
-        for part in components {
-            guard let number = Double(part), number.isFinite, number >= 0 else { return nil }
-            seconds = seconds * 60 + number
+        let units: [(String, Double)] = [("ms",0.001), ("s",1), ("m",60), ("h",3600), ("f",1/fps), ("t",1/ticks)]
+        let unit = units.first { value.hasSuffix($0.0) }
+        if let unit { value.removeLast(unit.0.count) }
+        var components = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...4).contains(components.count) else { return nil }
+        var fraction = 0.0
+        if components.count == 4 {
+            let frames = components.removeLast().split(separator: ".", omittingEmptySubsequences: false)
+            guard (1...2).contains(frames.count), let f = Int(frames[0]), f >= 0, Double(f) < ceil(fps),
+                  let sub = Int(frames.count == 2 ? String(frames[1]) : "0"), sub >= 0, Double(sub) < subframes else { return nil }
+            fraction = (Double(f) + Double(sub) / subframes) / fps
         }
-        guard seconds.isFinite else { return nil }
-        return milliseconds ? seconds / 1000 : seconds
+        var seconds = 0.0
+        for (i, part) in components.enumerated() {
+            guard let n = Double(part), n.isFinite, n >= 0, i == 0 || n < 60 else { return nil }
+            seconds = seconds * 60 + n
+        }
+        let result = (seconds + fraction) * (unit?.1 ?? 1)
+        return result.isFinite ? result : nil
     }
 }

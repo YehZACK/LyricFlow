@@ -24,6 +24,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     private var generation = UUID()
     private var seekTask: Task<Void, Never>?
     private var playingID: String?
+    private var artworkPrefetch: Task<Void, Never>?
     private var currentArtist: SpotifyArtist?
 
     func primaryArtist(for trackID: String) -> SpotifyArtist? {
@@ -198,6 +199,7 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
     }
 
     public func stopPolling() {
+        artworkPrefetch?.cancel()
         seekTask?.cancel()
         seekTask = nil
         readID = UUID()
@@ -283,6 +285,12 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
                 source: .spotify,
                 artworkURLString: item.album.images.first?.url
             )
+            if item.id != playingID || payload.shuffle_state != false || payload.repeat_state == "track" {
+                artworkPrefetch?.cancel()
+                if payload.is_playing, payload.shuffle_state == false, payload.repeat_state != "track" {
+                    prepareNextArtwork(currentID: item.id)
+                }
+            }
             currentArtist = item.artists.first
             playingID = item.id
             onSnapshot?(snapshot)
@@ -294,6 +302,36 @@ public final class SpotifyMonitor: NSObject, ASWebAuthenticationPresentationCont
             return payload.is_playing ? 4 : 10
         } catch {
             return 8
+        }
+    }
+
+    // Use only the confirmed first queue entry. Never infer it from the
+    // album order or forward credentials to a CDN.
+    private func prepareNextArtwork(currentID: String) {
+        struct Queue: Decodable {
+            struct Item: Decodable {
+                let id: String?
+                let album: SpotifyAlbum?
+            }
+            let currently_playing: Item?
+            let queue: [Item]
+        }
+        artworkPrefetch = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard let self, self.playingID == currentID, let token = self.accessToken,
+                  !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                  let url = URL(string: "https://api.spotify.com/v1/me/player/queue") else { return }
+            var request = URLRequest(url: url, timeoutInterval: 4)
+            request.allowsConstrainedNetworkAccess = false
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            guard let (bytes, response) = try? await self.send(request),
+                  (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
+                  let result = try? JSONDecoder().decode(Queue.self, from: bytes),
+                  self.playingID == currentID, result.currently_playing?.id == currentID,
+                  let first = result.queue.first, let id = first.id, id != currentID,
+                  let value = first.album?.images.first?.url, let image = URL(string: value),
+                  image.host == "i.scdn.co" else { return }
+            _ = await PlayerArtwork.shared.load(image, speculative: true)
         }
     }
 

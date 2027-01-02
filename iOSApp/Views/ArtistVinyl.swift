@@ -186,7 +186,8 @@ struct VinylEditor: View {
             VStack(alignment: .leading, spacing: 18) {
                 ArtistVinyl(info: ArtistInfoService.shared.currentInfo, visible: true, preview: true)
                     .clipShape(RoundedRectangle(cornerRadius: 24))
-                Text("唱片樣式").font(.headline)
+                PressingPicker().pickerStyle(.menu)
+                Text("藝人唱片樣式").font(.headline)
                 finishes
                 Divider()
                 ColorPicker("自訂黑膠顏色", selection: selection, supportsOpacity: false)

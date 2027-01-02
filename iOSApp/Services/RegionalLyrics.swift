@@ -1,10 +1,14 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Read-only text lookups. Never forward player credentials or request audio.
 struct RegionalLyrics: Sendable {
     let title: String
     let artist: String
     let duration: Double
+    var album = ""
     private typealias Row = [String: Any]
     private var keyword: String {
         let text = title + " " + artist
@@ -32,10 +36,11 @@ struct RegionalLyrics: Sendable {
     private struct Hit {
         let key, name, singer: String
         let seconds: Double
+        var release: String? = nil
     }
     private func best(_ rows: [Row]?, _ decode: (Row) -> Hit?) -> Hit? {
-        let match = LyricMatch(title: title, artist: artist, duration: duration)
-        return rows?.compactMap(decode).filter { !$0.key.isEmpty && match.accepts($0.name, $0.singer, $0.seconds) }
+        let match = LyricMatch(title: title, artist: artist, duration: duration, album: album)
+        return rows?.compactMap(decode).filter { !$0.key.isEmpty && match.acceptsRelease($0.release) && match.accepts($0.name, $0.singer, $0.seconds) }
             .min { abs($0.seconds - duration) < abs($1.seconds - duration) }
     }
     private func value(_ x: Any?) -> String {
@@ -51,7 +56,7 @@ struct RegionalLyrics: Sendable {
                           _ lines: [LyricLine]) -> [LyricsDocument] {
         guard !lines.isEmpty else { return [] }
         return [LyricsDocument(id: "verified_\(provider)_\(hit.key)", trackTitle: hit.name, artist: hit.singer,
-            duration: hit.seconds, sourceName: label, lines: lines, isSynced: true)]
+            duration: hit.seconds, releaseAlbum: hit.release, sourceName: label, lines: lines, isSynced: true)]
     }
 
     func qq() async -> [LyricsDocument] {
@@ -61,7 +66,7 @@ struct RegionalLyrics: Sendable {
         guard let hit = best(song?["list"] as? [Row], { row in
             let names = (row["singer"] as? [Row])?.compactMap { $0["name"] as? String }
             return Hit(key: value(row["songmid"]), name: value(row["songname"]),
-                       singer: names?.joined(separator: ", ") ?? "", seconds: Double(value(row["interval"])) ?? 0)
+                       singer: names?.joined(separator: ", ") ?? "", seconds: Double(value(row["interval"])) ?? 0, release: row["albumname"] as? String)
         }) else { return [] }
         let response = await json("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
             ["songmid":hit.key, "format":"json", "nobase64":"1", "g_tk":"5381"])
@@ -86,7 +91,7 @@ struct RegionalLyrics: Sendable {
         guard let hit = best(rows, { row in
             let seconds = (Double(value(row["duration"])) ?? 0) / 1000
             return Hit(key: value(row["id"]), name: value(row["song"]),
-                       singer: value(row["singer"]).replacingOccurrences(of: "、", with: ", "), seconds: seconds)
+                       singer: value(row["singer"]).replacingOccurrences(of: "、", with: ", "), seconds: seconds, release: row["album_name"] as? String)
         }), let token = rows?.first(where: { value($0["id"]) == hit.key })?["accesskey"] as? String else { return [] }
         let result = await json("https://lyrics.kugou.com/download",
             ["ver":"1", "client":"pc", "id":hit.key, "accesskey":token, "fmt":"lrc", "charset":"utf8"])
@@ -98,7 +103,7 @@ struct RegionalLyrics: Sendable {
             ["all":keyword, "ft":"music", "pn":"0", "rn":"12", "rformat":"json", "encoding":"utf8", "mobi":"1"])
         guard let hit = best(search["abslist"] as? [Row], { row in
             Hit(key: value(row["MUSICRID"]).replacingOccurrences(of: "MUSIC_", with: ""),
-                name: value(row["SONGNAME"]), singer: value(row["ARTIST"]), seconds: Double(value(row["DURATION"])) ?? 0)
+                name: value(row["SONGNAME"]), singer: value(row["ARTIST"]), seconds: Double(value(row["DURATION"])) ?? 0, release: row["ALBUM"] as? String)
         }) else { return [] }
         let result = await json("https://m.kuwo.cn/newh5/singles/songinfoandlrc", ["musicId":hit.key])
         guard let rows = (result["data"] as? Row)?["lrclist"] as? [Row] else { return [] }

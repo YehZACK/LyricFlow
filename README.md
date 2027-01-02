@@ -1,6 +1,26 @@
 # AurisMUSIC
 
-**v2.0.38（Build 46）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.39（Build 47）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+
+## 2.0.39 逐字歌詞與黑膠播放器
+
+- 在全螢幕播放器的「⋯」或「設定 → 藝人黑膠」選擇播放器封面。預設為煙燻星砂，可改成香檳金或經典封面。黑膠區左滑下一首，右滑上一首。識歌模式沒有遠端控制。開啟「減少動態效果」後，保留靜態唱片及整行高亮。
+- 等播放器確認換曲才切換唱片。唱臂歸位、舊唱片滑出、背景換色、新唱片進場、落針依序約為 150、300、120、400、250 毫秒。快速連跳會更新待進場曲目。外部播放器只回報曲目時，若回到剛才的曲目，視為往前一首，其他換曲預設向左。
+- 逐字時間軸以 TextKit 排版後的字形寬度分配高亮。每個聲部獨立計時，和聲字體與上浮幅度較小，譯文維持固定。沒有可靠的字詞對應時保留整行顯示。播放校正輪詢與字幕喚醒分開，暫停或無歌詞時停止字幕排程。
+- Spotify 只對已確認的下一首預載一張封面，略過隨機播放、單曲循環、低耗電和受限網路。Apple Music 的推算佇列不預載。封面解碼和藝人裁切分別使用有容量上限的記憶體快取。
+- 搜尋會核對版本、專輯、藝人、兩秒內的片長誤差和時間戳順序。只有全文及時間錨點吻合，才採用未附獨立曲目身分的逐字來源。LRC 支援正負偏移與重複句重定位，TTML 支援影格、子影格、時脈及單位換算。
+- 更新後首次開啟曲目時會重新驗證線上歌詞。未能取得合格版本時回到封面，保留本機保存的歌詞、鎖定選擇及單曲校正。可在播放器選單重新搜尋並選擇版本。
+
+### Sweater Weather 回歸測試
+
+測試只含曲目名稱與合成標記，沒有使用錄音或原曲歌詞。使用相同測試資料時，2.0.38 將偏移四秒的逐字時間軸配給單曲版，並忽略逐行來源的 +500 ms 標記。2.0.39 選到專輯版，首個測試標記從 10.5 秒校正到 10 秒。這些時間只描述測試案例。未取得使用者當時的來源回應或播放器時間紀錄，無法確定實機發生的偏移量。程式沒有寫死任何特定歌曲或秒數。
+
+在專案根目錄可執行以下離線測試。用 Xcode 另驗證 iOS UI、旋轉裝置、長音跨行、暫停與快速切歌，並以 Instruments 檢查繪製成本。
+
+```sh
+swiftc Shared/Models/LyricModels.swift Shared/Engine/{LyricsParser,SyncClockEngine}.swift iOSApp/Services/{LyricMatch,LyricsFetcher,RegionalLyrics,LyricTranslator}.swift Tests/SweaterWeatherChecks.swift -o /tmp/AurisSync && /tmp/AurisSync
+swiftc Shared/Models/LyricModels.swift Shared/Engine/WordSweep.swift iOSApp/Services/DeckMotion.swift Tests/DeckAndSweepChecks.swift -o /tmp/AurisDeck && /tmp/AurisDeck
+```
 
 ## 2.0.38 合唱歌詞與單曲校正
 
