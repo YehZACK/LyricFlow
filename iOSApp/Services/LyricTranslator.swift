@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Dynamic-Lyrics-app style 2-tier lyric translator:
 /// - Tier 1: Fetches human-proofread bilingual translations (tlyric) matched by title/artist/duration
@@ -9,23 +12,14 @@ public final class LyricTranslator: Sendable {
 
     public func needsTranslation(_ document: LyricsDocument) -> Bool {
         guard !document.isChineseSong, !document.lines.isEmpty, !document.isInstrumental else { return false }
-        let nonEmptyLines = document.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let nonEmptyLines = document.vocalLines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !nonEmptyLines.isEmpty else { return false }
-        let existingTranslations = nonEmptyLines.filter {
-            if let t = $0.translatedText, !t.isEmpty { return true }
-            return false
-        }.count
-        // Only skip if virtually all lines (>= 95%) already have translations
-        if existingTranslations >= max(1, Int(Double(nonEmptyLines.count) * 0.95)) {
-            return false
-        }
-
-        return true
+        return nonEmptyLines.contains { $0.translatedText?.isEmpty != false }
     }
 
     public func translateToTraditionalChinese(_ document: LyricsDocument) async -> LyricsDocument {
         guard needsTranslation(document) else { return document.originalIfChinese }
-        var updated = document
+        var rows = document.vocalLines
 
         // Tier 1: Try human-proofread bilingual lyrics (NetEase tlyric) — natural phrasing like 靈動歌詞
         if let humanTranslated = await fetchHumanTranslatedLines(
@@ -34,18 +28,22 @@ public final class LyricTranslator: Sendable {
             duration: document.duration
         ), !humanTranslated.isEmpty {
             var usedHumanIndices = Set<Int>()
-            for idx in updated.lines.indices {
-                if let existing = updated.lines[idx].translatedText, !existing.isEmpty {
+            let counts = Dictionary(grouping: rows, by: { $0.startTime }).mapValues { $0.count }
+            for idx in rows.indices {
+                // A time-only translation cannot identify a simultaneous singer.
+                guard counts[rows[idx].startTime] == 1, rows[idx].voice?.background != true,
+                      rows[idx].companions == nil, !rows[idx].text.contains("\n") else { continue }
+                if let existing = rows[idx].translatedText, !existing.isEmpty {
                     continue
                 }
-                let targetTime = updated.lines[idx].startTime
+                let targetTime = rows[idx].startTime
                 if let best = humanTranslated.enumerated()
                     .filter({ !usedHumanIndices.contains($0.offset) })
                     .min(by: { abs($0.element.startTime - targetTime) < abs($1.element.startTime - targetTime) }),
                    abs(best.element.startTime - targetTime) <= 1.4 {
                     let trad = Self.toTraditionalChinese(best.element.text)
-                    if !trad.isEmpty && trad != updated.lines[idx].text {
-                        updated.lines[idx].translatedText = trad
+                    if !trad.isEmpty && trad != rows[idx].text {
+                        rows[idx].translatedText = trad
                         usedHumanIndices.insert(best.offset)
                     }
                 }
@@ -56,32 +54,54 @@ public final class LyricTranslator: Sendable {
         // Tier 2: Line-aligned zh-TW batch translation fallback
         let chunkSize = 16
         var start = 0
-        while start < updated.lines.count {
-            let end = min(start + chunkSize, updated.lines.count)
+        while start < rows.count {
+            let end = min(start + chunkSize, rows.count)
             let batchIndices = Array(start..<end).filter {
-                updated.lines[$0].translatedText == nil || updated.lines[$0].translatedText?.isEmpty == true
+                rows[$0].translatedText == nil || rows[$0].translatedText?.isEmpty == true
             }
             if !batchIndices.isEmpty {
-                // Use unique line markers so Google Translate never merges/drops lines
-                let payload = batchIndices.enumerated().map { pos, idx in
-                    "[\(pos)] \(updated.lines[idx].text)"
-                }.joined(separator: "\n")
-
-                if let translatedBlock = await translateTextBlock(payload, targetLang: "zh-TW") {
-                    let mapped = parseMarkedLines(translatedBlock)
-                    for (pos, idx) in batchIndices.enumerated() {
-                        if let raw = mapped[pos] {
-                            let trad = Self.toTraditionalChinese(raw)
-                            if !trad.isEmpty && trad != updated.lines[idx].text {
-                                updated.lines[idx].translatedText = trad
-                            }
-                        }
-                    }
+                guard !Task.isCancelled else { return document }
+                let batch = TranslationBatch(indices: batchIndices, rows: rows)
+                if let block = await translateTextBlock(batch.payload, targetLang: "zh-TW") {
+                    batch.apply(parseMarkedLines(block), to: &rows)
                 }
             }
             start = end
         }
-        return updated
+        var values: [UUID: String] = [:]
+        for row in rows { values[row.id] = row.translatedText }
+        return document.updatingTranslations(values)
+    }
+
+    // Give every physical line its own marker, then reassemble each voice by
+    // position. A missing response must not move text into the next voice.
+    struct TranslationBatch {
+        let payload: String
+        let ranges: [Int: Range<Int>]
+        init(indices: [Int], rows: [LyricLine]) {
+            var parts: [String] = []
+            var mapping: [Int: Range<Int>] = [:]
+            for i in indices {
+                let first = parts.count
+                parts += rows[i].text.components(separatedBy: "\n")
+                mapping[i] = first..<parts.count
+            }
+            ranges = mapping
+            payload = parts.enumerated().map { "[\($0.offset)] \($0.element)" }.joined(separator: "\n")
+        }
+
+        func apply(_ mapped: [Int: String], to rows: inout [LyricLine]) {
+            for (i, range) in ranges {
+                let original = rows[i].text.components(separatedBy: "\n")
+                let parts = range.compactMap { marker -> String? in
+                    let input = original[marker - range.lowerBound]
+                    return input.trimmingCharacters(in: .whitespaces).isEmpty ? input : mapped[marker]
+                }
+                guard parts.count == range.count else { continue }
+                let trad = LyricTranslator.toTraditionalChinese(parts.joined(separator: "\n"))
+                if !trad.isEmpty && trad != rows[i].text { rows[i].translatedText = trad }
+            }
+        }
     }
 
     // MARK: - Tier 1: Human Bilingual Lyric Lookup (tlyric)
@@ -189,9 +209,7 @@ public final class LyricTranslator: Sendable {
 
     /// Native offline Simplified -> Traditional Chinese conversion via Apple StringTransform.
     public static func toTraditionalChinese(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        return trimmed.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? trimmed
+        return text.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? text
     }
 }
 

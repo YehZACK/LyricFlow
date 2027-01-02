@@ -104,3 +104,33 @@ public final class SyncClockEngine: @unchecked Sendable {
         return decoded
     }
 }
+
+/// A scroll position is a single paragraph, but multiple voices can sing at
+/// once. Index intervals once per document, including those crossing a seek.
+struct VocalTimeline {
+    private var cues: [(line: LyricLine, latestEnd: TimeInterval)] = []
+
+    init(_ document: LyricsDocument? = nil) {
+        guard let document else { return }
+        var latest = 0.0
+        for line in document.vocalLines.filter({ $0.voice != nil }).sorted(by: { $0.startTime < $1.startTime }) {
+            latest = max(latest, line.endTime)
+            cues.append((line, latest))
+        }
+    }
+
+    func activeIDs(at time: TimeInterval) -> Set<UUID> {
+        var low = 0, high = cues.count
+        while low < high {
+            let mid = (low + high) / 2
+            if cues[mid].line.startTime <= time { low = mid + 1 } else { high = mid }
+        }
+        var ids = Set<UUID>()
+        while low > 0, cues[low - 1].latestEnd > time {
+            low -= 1
+            let line = cues[low].line
+            if line.isSinging(at: time) { ids.insert(line.id) }
+        }
+        return ids
+    }
+}

@@ -58,7 +58,7 @@ public enum LyricsParser {
                 let nsContent = content as NSString
                 let wMatches = wRegex.matches(in: content, range: NSRange(location: 0, length: nsContent.length))
                 if !wMatches.isEmpty {
-                    var combined = ""
+                    var combined = nsContent.substring(to: wMatches[0].range.location)
                     var tempWords: [(TimeInterval, String)] = []
                     for m in wMatches {
                         let t = extractTime(from: nsContent, match: m)
@@ -152,72 +152,169 @@ public enum LyricsParser {
 }
 
 private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
-    var lines: [LyricLine] = []
+    private(set) var lines: [LyricLine] = []
+    private var firstSinger: String?
 
-    private var inParagraph = false
-    private var pBegin: TimeInterval = 0
-    private var pEnd: TimeInterval = 0
-    private var pText = ""
-    private var currentWords: [LyricWord] = []
+    private struct Scope {
+        var begin: Double?
+        var end: Double?
+        var agent: String?
+        var background = false
+        var preserve = false
+        var lane = 0
+        var timing = 0
+    }
+    private struct Run {
+        var text: String
+        let scope: Scope
+    }
+    private var stack = [Scope()]
+    private var paragraph: Scope?
+    private var runs: [Run] = []
+    private var singerLanes: [String: Int] = [:]
+    private var serial = 0
+    private var metadataDepth = 0
 
-    private var inSpan = false
-    private var spanBegin: TimeInterval = 0
-    private var spanEnd: TimeInterval = 0
-    private var spanText = ""
-
-    func parser(
-        _ parser: XMLParser,
-        didStartElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?,
-        attributes attributeDict: [String: String] = [:]
-    ) {
-        if elementName == "p" {
-            guard let start = parseTTMLTime(attributeDict["begin"]) else { return }
-            inParagraph = true
-            pBegin = start
-            pEnd = parseTTMLTime(attributeDict["end"]) ?? 0
-            pText = ""
-            currentWords = []
-        } else if elementName == "span", inParagraph {
-            inSpan = true
-            spanBegin = parseTTMLTime(attributeDict["begin"]) ?? -1
-            spanEnd = parseTTMLTime(attributeDict["end"]) ?? -1
-            spanText = ""
+    func parser(_ parser: XMLParser, didStartElement elementName: String,
+                namespaceURI: String?, qualifiedName qName: String?, attributes attrs: [String: String] = [:]) {
+        if metadataDepth > 0 || elementName == "metadata" {
+            metadataDepth += 1
+            return
+        }
+        serial += 1
+        var scope = stack.last ?? Scope()
+        if let space = attrs["xml:space"] { scope.preserve = space == "preserve" }
+        let agent = attrs["ttm:agent"] ?? attrs["agent"]
+        let role = attrs["ttm:role"] ?? attrs["role"]
+        let background = role?.split(whereSeparator: { $0.isWhitespace }).contains("x-bg") == true
+        if elementName == "span" {
+            if background && !scope.background {
+                scope.lane = serial
+            } else if let agent, !agent.isEmpty, agent != scope.agent {
+                // Some producers tag each word with the same singer.
+                let key = "\(scope.lane)/\(agent)"
+                scope.lane = singerLanes[key] ?? serial
+                singerLanes[key] = scope.lane
+            }
+        }
+        if let agent, !agent.isEmpty { scope.agent = agent }
+        scope.background = scope.background || background
+        if elementName == "p" || elementName == "span" {
+            let start = parseTTMLTime(attrs["begin"])
+            if let start { scope.begin = start }
+            if let end = parseTTMLTime(attrs["end"]) { scope.end = end }
+            else if let duration = parseTTMLTime(attrs["dur"]), let begin = scope.begin,
+                    (begin + duration).isFinite { scope.end = begin + duration }
+            if elementName == "p" {
+                scope.lane = 0
+                scope.timing = 0
+                paragraph = scope
+                runs.removeAll(keepingCapacity: true)
+                singerLanes.removeAll(keepingCapacity: true)
+            } else if start != nil || attrs["end"] != nil || attrs["dur"] != nil {
+                scope.timing = serial
+            }
+        }
+        stack.append(scope)
+        if elementName == "br", paragraph != nil {
+            if scope.timing != 0 {
+                append("\n")
+            } else {
+                var br = scope
+                br.preserve = true
+                runs.append(Run(text: "\n", scope: br))
+            }
         }
     }
 
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if inSpan {
-            spanText += string
-        } else if inParagraph {
-            pText += string
+    private func append(_ text: String) {
+        guard paragraph != nil, let scope = stack.last, !text.isEmpty else { return }
+        if let last = runs.last, last.scope.timing == scope.timing, last.scope.lane == scope.lane,
+           last.scope.preserve == scope.preserve {
+            runs[runs.count - 1].text += text
+        } else {
+            runs.append(Run(text: text, scope: scope))
         }
     }
 
-    func parser(
-        _ parser: XMLParser,
-        didEndElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?
-    ) {
-        if elementName == "span", inSpan {
-            inSpan = false
-            let cleaned = spanText
-            if !cleaned.isEmpty {
-                if spanBegin >= 0, spanEnd > spanBegin {
-                    currentWords.append(LyricWord(startTime: spanBegin, endTime: spanEnd, text: cleaned))
+    func parser(_ parser: XMLParser, foundCharacters string: String) { append(string) }
+    func parser(_ parser: XMLParser, foundCDATA data: Data) { append(String(decoding: data, as: UTF8.self)) }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String,
+                namespaceURI: String?, qualifiedName qName: String?) {
+        if metadataDepth > 0 { metadataDepth -= 1; return }
+        if elementName == "p", let paragraph {
+            finish(paragraph)
+            self.paragraph = nil
+        }
+        if stack.count > 1 { stack.removeLast() }
+    }
+
+    private func finish(_ p: Scope) {
+        // Layout-only indentation between tags is not a sung line break. An
+        // explicit br is recorded separately from XML formatting whitespace.
+        let content = runs.filter { run in
+            run.scope.preserve || !run.text.contains("\n") ||
+                !run.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard let first = p.begin ?? content.compactMap({ $0.scope.begin }).min() else { return }
+        let last = p.end ?? content.compactMap({ $0.scope.end }).max()
+        var groups: [Int: [Run]] = [:]
+        for (i, run) in content.enumerated() {
+            var lane = run.scope.lane
+            if lane == 0, i > 0, i + 1 < content.count,
+               run.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               content[i - 1].scope.lane == content[i + 1].scope.lane {
+                lane = content[i - 1].scope.lane
+            }
+            groups[lane, default: []].append(run)
+        }
+        let lanes = groups.keys.sorted()
+        var parts: [LyricLine] = []
+        for key in lanes {
+            guard let chunks = groups[key], let scope = chunks.first?.scope else { continue }
+            let text = chunks.map(\.text).joined()
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            // Untimed spaces and punctuation surrounding a harmony must not
+            // extend its highlights to the full paragraph.
+            let timed = chunks.filter {
+                $0.scope.timing != 0 && $0.scope.begin != nil &&
+                    !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            let anchors = timed.isEmpty ? chunks : timed
+            let ownStart = anchors.compactMap { $0.scope.begin }.min()
+            let ownEnd = anchors.compactMap { $0.scope.end }.max()
+            let start = (key == 0 ? p.begin : nil) ?? ownStart ?? first
+            let limit = (key == 0 ? p.end : nil) ?? ownEnd ?? last
+            let latest = anchors.compactMap { $0.scope.begin }.max() ?? start
+            let end = limit.flatMap { $0 > latest ? $0 : nil } ?? latest + 4
+            // A timed wrapper can have text before and after a timed child.
+            // Split its interval at child boundaries without duplicating the child.
+            var words: [LyricWord] = []
+            for (index, run) in timed.enumerated() {
+                guard let raw = run.scope.begin else { continue }
+                let begin = max(raw, words.last?.endTime ?? start)
+                var stop = run.scope.end ?? end
+                if index + 1 < timed.count, let next = timed[index + 1].scope.begin, next > begin {
+                    stop = min(stop, next)
                 }
-                pText += cleaned
+                guard stop > begin else { continue }
+                words.append(LyricWord(startTime: begin, endTime: stop, text: run.text))
             }
-        } else if elementName == "p", inParagraph {
-            inParagraph = false
-            let finalText = pText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !finalText.isEmpty {
-                let end = pEnd > pBegin ? pEnd : pBegin + 4.0
-                lines.append(LyricLine(startTime: pBegin, endTime: end, text: finalText, words: currentWords))
+            let agent = scope.agent
+            if !scope.background, firstSinger == nil, let agent, agent != "v1000" {
+                firstSinger = agent == "v2" ? "v1" : agent
             }
+            let secondary = agent != nil && agent != "v1000" && agent != (firstSinger ?? "v1")
+            let voice = LyricVoice(agent: agent, secondary: secondary, background: scope.background)
+            parts.append(LyricLine(startTime: start, endTime: end, text: text, words: words, voice: voice))
         }
+        guard !parts.isEmpty else { return }
+        let primary = parts.remove(at: parts.firstIndex { $0.voice?.background == false } ?? 0)
+        lines.append(LyricLine(startTime: primary.startTime, endTime: primary.endTime,
+                               text: primary.text, words: primary.words, voice: primary.voice,
+                               companions: parts.isEmpty ? nil : parts,
+                               sourceText: parts.isEmpty ? nil : content.map(\.text).joined()))
     }
 
     private func parseTTMLTime(_ value: String?) -> TimeInterval? {
@@ -232,6 +329,7 @@ private final class TTMLParserDelegate: NSObject, XMLParserDelegate {
             guard let number = Double(part), number.isFinite, number >= 0 else { return nil }
             seconds = seconds * 60 + number
         }
+        guard seconds.isFinite else { return nil }
         return milliseconds ? seconds / 1000 : seconds
     }
 }

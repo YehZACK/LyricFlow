@@ -57,11 +57,11 @@ struct LyricMatch {
         guard ["lrclib", "netease", "qq", "kugou", "kuwo", "catalog", "spotify", "aligned"].contains(where: { doc.id.hasPrefix("verified_\($0)_") }),
               accepts(doc.trackTitle, doc.artist, doc.duration),
               doc.isSynced, doc.hasDisplayableLyrics else { return false }
-        return doc.lines.allSatisfy { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime <= duration + 1 }
+        return doc.vocalLines.allSatisfy { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime <= duration + 1 }
     }
 
     static func sameBody(_ a: LyricsDocument, _ b: LyricsDocument) -> Bool {
-        normalized(a.lines.map(\.text).joined()) == normalized(b.lines.map(\.text).joined())
+        normalized(a.lines.map(\.comparisonText).joined()) == normalized(b.lines.map(\.comparisonText).joined())
     }
 
     func filter(_ candidates: [LyricsDocument]) -> [LyricsDocument] {
@@ -70,13 +70,13 @@ struct LyricMatch {
         // TTML from a text-only endpoint echoes the search parameters. Use its
         // word timing only if the full original text matches a verified record.
         func body(_ doc: LyricsDocument) -> String {
-            Self.normalized(doc.lines.map(\.text).joined())
+            Self.normalized(doc.lines.map(\.comparisonText).joined())
         }
         let texts = Set(trusted.map(body).filter { $0.count >= 16 })
         return candidates.filter { doc in
             if doc.id.hasPrefix("betterlyrics_") {
                 return !texts.isEmpty && texts.contains(body(doc))
-                    && doc.lines.allSatisfy { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime <= duration + 1 }
+                    && doc.vocalLines.allSatisfy { $0.startTime.isFinite && $0.startTime >= 0 && $0.startTime <= duration + 1 }
             }
             return trusted.contains { $0.id == doc.id }
         }

@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(SwiftData)
 import SwiftData
+#endif
 
 public enum MusicSource: String, Codable, CaseIterable, Sendable {
     case appleMusic = "Apple Music"
@@ -19,6 +21,14 @@ public struct LyricWord: Codable, Hashable, Sendable {
     }
 }
 
+/// Optional on legacy JSON and LRC lines. TTML explicitly distinguishes a
+/// backing vocal from a second singer, even when they overlap in time.
+public struct LyricVoice: Codable, Hashable, Sendable {
+    public let agent: String?
+    public let secondary: Bool
+    public let background: Bool
+}
+
 public struct LyricLine: Codable, Hashable, Identifiable, Sendable {
     public let id: UUID
     public let startTime: TimeInterval
@@ -26,6 +36,17 @@ public struct LyricLine: Codable, Hashable, Identifiable, Sendable {
     public let text: String
     public var translatedText: String?
     public let words: [LyricWord]
+    public let voice: LyricVoice?
+    /// Other voices inside this paragraph. They never advance the main cursor.
+    public var companions: [LyricLine]?
+    /// Original document order for full-text validation of interleaved voices.
+    public let sourceText: String?
+    var comparisonText: String { sourceText ?? text }
+    var hasWordTiming: Bool { !words.isEmpty || companions?.contains { !$0.words.isEmpty } == true }
+
+    func isSinging(at position: TimeInterval) -> Bool {
+        position >= startTime && position < endTime
+    }
 
     public init(
         id: UUID = UUID(),
@@ -33,7 +54,10 @@ public struct LyricLine: Codable, Hashable, Identifiable, Sendable {
         endTime: TimeInterval,
         text: String,
         translatedText: String? = nil,
-        words: [LyricWord] = []
+        words: [LyricWord] = [],
+        voice: LyricVoice? = nil,
+        companions: [LyricLine]? = nil,
+        sourceText: String? = nil
     ) {
         self.id = id
         self.startTime = startTime
@@ -41,6 +65,9 @@ public struct LyricLine: Codable, Hashable, Identifiable, Sendable {
         self.text = text
         self.translatedText = translatedText
         self.words = words
+        self.voice = voice
+        self.companions = companions
+        self.sourceText = sourceText
     }
 }
 
@@ -81,7 +108,7 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
         var chineseLines = 0, writtenLines = 0
         for line in lines {
             var characters = 0, ideographs = 0
-            for scalar in line.text.unicodeScalars where CharacterSet.letters.contains(scalar) {
+            for scalar in line.comparisonText.unicodeScalars where CharacterSet.letters.contains(scalar) {
                 characters += 1
                 switch scalar.value {
                 case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x323AF:
@@ -101,11 +128,30 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
         return han * 100 >= (han + other) * 35 || chineseLines * 2 > writtenLines
     }
 
-    var originalIfChinese: Self {
-        guard isChineseSong, lines.contains(where: { $0.translatedText != nil }) else { return self }
+    var vocalLines: [LyricLine] {
+        lines.flatMap { [$0] + ($0.companions ?? []) }
+    }
+
+    /// Only update translated text, retaining timing, roles and stable row IDs.
+    func updatingTranslations(_ values: [UUID: String], clear: Bool = false) -> Self {
         var copy = self
-        for index in copy.lines.indices { copy.lines[index].translatedText = nil }
+        for i in lines.indices {
+            let line = lines[i]
+            if clear || values[line.id] != nil { copy.lines[i].translatedText = values[line.id] }
+            if var parts = line.companions {
+                for j in parts.indices {
+                    let id = parts[j].id
+                    if clear || values[id] != nil { parts[j].translatedText = values[id] }
+                }
+                copy.lines[i].companions = parts
+            }
+        }
         return copy
+    }
+
+    var originalIfChinese: Self {
+        guard isChineseSong, vocalLines.contains(where: { $0.translatedText != nil }) else { return self }
+        return updatingTranslations([:], clear: true)
     }
 
     /// Decide from the whole song so intros and instrumental breaks keep the lyric view.
@@ -132,6 +178,7 @@ public struct LyricsDocument: Codable, Hashable, Sendable {
 /// Anchor-based playback snapshot: eliminates timer drift across track switches.
 public struct PlaybackSnapshot: Codable, Hashable, Sendable {
     public let trackID: String
+    public let storeID: String?
     public let title: String
     public let artist: String
     public let album: String
@@ -147,6 +194,7 @@ public struct PlaybackSnapshot: Codable, Hashable, Sendable {
 
     public init(
         trackID: String,
+        storeID: String? = nil,
         title: String,
         artist: String,
         album: String = "",
@@ -159,6 +207,7 @@ public struct PlaybackSnapshot: Codable, Hashable, Sendable {
         referenceDate: Date = Date()
     ) {
         self.trackID = trackID
+        self.storeID = storeID
         self.title = title
         self.artist = artist
         self.album = album
@@ -178,6 +227,7 @@ public struct PlaybackSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+#if canImport(SwiftData)
 /// Per-track local preferences: solves repeated instrumental searches, manual offset memory, and locked lyric versions.
 @Model
 public final class TrackPreference {
@@ -207,6 +257,8 @@ public final class TrackPreference {
         self.updatedAt = updatedAt
     }
 }
+
+#endif
 
 public struct AudioRouteProfile: Codable, Hashable, Identifiable, Sendable {
     public var id: String { routeUID }

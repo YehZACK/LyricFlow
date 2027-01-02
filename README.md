@@ -1,6 +1,20 @@
 # AurisMUSIC
 
-**v2.0.37（Build 45）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.38（Build 46）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+
+## 2.0.38 合唱歌詞與單曲校正
+
+- TTML 段落缺少開始時間時，從逐字標記推算。解析器保留巢狀文字、空格與換行。全螢幕歌詞依歌手分左右，背景和聲另起小字行，可與主唱同時亮起。點按各行會跳到該聲部開始的時間。
+- 保留原文順序供整首比對。繁體顯示、翻譯補齊及快取重讀均保留聲部與時間。已驗證的舊 TTML 快取先顯示，取得相同來源且通過驗證的新版才替換。本機保存的檔案維持原樣。
+- 搜尋仍可使用簡化名稱。單曲校正、喜愛、純音樂、鎖定版本及快取按來源和曲目 ID 分開。缺少穩定 ID 時使用完整歌名、藝人、專輯和四捨五入至秒的曲長。
+- 舊版共用鍵沒有記錄播放來源。僅在快取通過來源驗證、完整歌名與藝人相符且曲長差距在一秒以內時，將該筆設定移到第一個符合的曲目。無法確認的舊資料保留，該曲需重新校正。
+- 實機檢查可在錄音室版設定 +300 ms，現場版設定 −200 ms。切換來源並重開 App，確認校正值和純音樂標記互不影響。合唱時測試暫停、回拖與切換繁體顯示。
+
+離線測試可在專案根目錄執行。
+
+```sh
+swiftc Shared/Models/LyricModels.swift Shared/Engine/{LyricsParser,SyncClockEngine}.swift iOSApp/Services/{ImportedLyrics,LyricMatch,LyricTranslator}.swift Tests/LyricsRolesAndKeysChecks.swift -o /tmp/AurisLyrics && /tmp/AurisLyrics
+```
 
 ## 2.0.37 Spotify 藝人頁與 Apple Music 播放模式
 

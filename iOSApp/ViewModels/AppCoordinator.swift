@@ -13,7 +13,16 @@ public final class AppCoordinator {
     public var selectedSource: MusicSource = .appleMusic
     public var snapshot: PlaybackSnapshot?
     public var lyrics: LyricsDocument? {
-        didSet { isChineseSong = lyrics?.isChineseSong == true }
+        didSet {
+            isChineseSong = lyrics?.isChineseSong == true
+            vocalTimeline = VocalTimeline(lyrics)
+            activeVoiceIDs = []
+        }
+    }
+    @ObservationIgnored private var vocalTimeline = VocalTimeline()
+    public private(set) var activeVoiceIDs = Set<UUID>()
+    private func displayText(_ text: String) -> String {
+        convertSimplifiedToTraditional ? LyricTranslator.toTraditionalChinese(text) : text
     }
     public private(set) var isChineseSong = false
     var canTranslate: Bool { lyrics?.hasDisplayableLyrics == true && !isChineseSong }
@@ -187,6 +196,8 @@ public final class AppCoordinator {
     public func markCurrentTrackInstrumental(_ flag: Bool) {
         isMarkedInstrumental = flag
         if let snap = snapshot, flag {
+            lyricLoadTask?.cancel()
+            translationTask?.cancel()
             lyrics = LyricsDocument.instrumental(title: snap.title, artist: snap.artist, duration: snap.duration)
         }
         saveCurrentTrackPreference()
@@ -194,7 +205,7 @@ public final class AppCoordinator {
 
     // A rejected match is independent of instrumental status and saved local files.
     private func coverOnly(_ track: PlaybackSnapshot) -> Bool {
-        let key = "lf_coverOnly." + track.importKey
+        let key = "lf_coverOnly." + track.preferenceKey
         if let choice = UserDefaults.standard.object(forKey: key) as? Bool { return choice }
         // Previously reported mismatch. Explicitly enabling matching overrides this default.
         let base = track.title.components(separatedBy: CharacterSet(charactersIn: "(（")).first
@@ -209,7 +220,7 @@ public final class AppCoordinator {
 
     func setCoverOnly(_ enabled: Bool) {
         guard let snap = snapshot else { return }
-        UserDefaults.standard.set(enabled, forKey: "lf_coverOnly." + snap.importKey)
+        UserDefaults.standard.set(enabled, forKey: "lf_coverOnly." + snap.preferenceKey)
         lyricLoadTask?.cancel()
         translationTask?.cancel()
         lyrics = nil
@@ -246,7 +257,7 @@ public final class AppCoordinator {
             duration: snap.duration,
             spotifyID: snap.source == .spotify && title == snap.title && artist == snap.artist ? snap.trackID : nil
         )
-        guard !Task.isCancelled, !usingImportedLyrics, snapshot?.importKey == snap.importKey else { return }
+        guard !Task.isCancelled, !usingImportedLyrics, snapshot?.preferenceKey == snap.preferenceKey else { return }
         guard !coverOnly(snap) else { return }
         candidateLyrics = LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration).filter(result)
     }
@@ -536,12 +547,12 @@ public final class AppCoordinator {
 
     public var currentLineText: String? {
         guard let lyrics, let idx = activeLineIndex, lyrics.lines.indices.contains(idx) else { return nil }
-        return lyrics.lines[idx].text
+        return displayText(lyrics.lines[idx].text)
     }
 
     public var currentTranslatedText: String? {
         guard showTranslation, !isChineseSong, let lyrics, let idx = activeLineIndex, lyrics.lines.indices.contains(idx) else { return nil }
-        return lyrics.lines[idx].translatedText
+        return lyrics.lines[idx].translatedText.map(displayText)
     }
 
     // MARK: - Private Wiring
@@ -639,7 +650,7 @@ public final class AppCoordinator {
 
         statusMessage = "\(snap.title) — \(snap.artist)"
 
-        let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
+        let key = snap.preferenceKey
         let isNewTrack = gainedDuration || key != lastLoadedTrackKey || previousImportKey != snap.importKey
         if isNewTrack {
             lastLoadedTrackKey = key
@@ -649,7 +660,18 @@ public final class AppCoordinator {
             lyrics = nil
             candidateLyrics = []
             activeLineIndex = nil
-            isMarkedInstrumental = false
+            let previousCover = "lf_coverOnly." + snap.importKey
+            let currentCover = "lf_coverOnly." + key
+            let defaults = UserDefaults.standard
+            if defaults.object(forKey: currentCover) == nil,
+               let previous = defaults.object(forKey: previousCover) as? Bool {
+                defaults.set(previous, forKey: currentCover)
+                defaults.removeObject(forKey: previousCover)
+            }
+            let preference = resolveTrackPreference(snap)
+            trackOffsetMs = preference?.offsetMilliseconds ?? 0
+            isFavorite = preference?.isFavorite ?? false
+            isMarkedInstrumental = preference?.isInstrumental ?? false
 
             lyricLoadTask = Task { [weak self] in
                 await self?.loadLyricsForTrack(snap, trackKey: key)
@@ -662,7 +684,7 @@ public final class AppCoordinator {
             if snap.source == .spotify {
                 Task {
                     if let liked = await spotify.checkIsTrackLiked(trackID: snap.trackID),
-                       self.snapshot?.importKey == snap.importKey {
+                       self.snapshot?.preferenceKey == snap.preferenceKey {
                         self.isFavorite = liked
                         self.saveCurrentTrackPreference()
                     }
@@ -675,10 +697,8 @@ public final class AppCoordinator {
     }
 
     private func loadLyricsForTrack(_ snap: PlaybackSnapshot, trackKey: String) async {
-        guard !Task.isCancelled, snapshot?.importKey == snap.importKey else { return }
+        guard !Task.isCancelled, snapshot?.preferenceKey == snap.preferenceKey else { return }
         let preference = fetchTrackPreference(trackKey: trackKey)
-        trackOffsetMs = preference?.offsetMilliseconds ?? 0
-        isFavorite = preference?.isFavorite ?? false
         guard !coverOnly(snap) else {
             return
         }
@@ -700,9 +720,12 @@ public final class AppCoordinator {
                 guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
                 lyrics = cached.originalIfChinese
                 tickSync()
-                // Backfill translation if previously cached without translation!
-                triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
-                return
+                // Display old aligned caches immediately. Only a verified refresh
+                // of the same alignment can replace them, never an empty result.
+                if !cached.id.contains("verified_aligned_") || cached.lines.contains(where: { $0.voice != nil }) {
+                    triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
+                    return
+                }
             }
         }
 
@@ -714,12 +737,19 @@ public final class AppCoordinator {
             spotifyID: snap.source == .spotify ? snap.trackID : nil
         )
         guard !Task.isCancelled, lastLoadedTrackKey == trackKey else { return }
-        guard snapshot?.importKey == snap.importKey, !coverOnly(snap) else { return }
+        guard snapshot?.preferenceKey == snap.preferenceKey, !coverOnly(snap) else { return }
         let candidates = match.filter(results)
         candidateLyrics = candidates
-        lyrics = candidates.first?.originalIfChinese
-        tickSync()
-        if let first = candidates.first {
+        let locked = preference?.lockedLyricID
+        if let cached = lyrics, cached.id.contains("verified_aligned_"),
+           !candidates.contains(where: { $0.id == cached.id && $0.lines.contains(where: { $0.voice != nil }) }) {
+            triggerTranslationIfNeeded(for: cached, trackKey: trackKey)
+            return
+        }
+        let preferred = lyrics?.id ?? locked
+        if let first = candidates.first(where: { $0.id == preferred }) ?? candidates.first {
+            lyrics = first.originalIfChinese
+            tickSync()
             saveCurrentTrackPreference(cachedDoc: first.originalIfChinese)
             triggerTranslationIfNeeded(for: first, trackKey: trackKey)
         }
@@ -731,8 +761,10 @@ public final class AppCoordinator {
         translationTask?.cancel()
         translationTask = Task {
             let translated = await translator.translateToTraditionalChinese(doc)
-            guard !Task.isCancelled, self.lastLoadedTrackKey == trackKey else { return }
+            guard !Task.isCancelled, self.lastLoadedTrackKey == trackKey,
+                  self.lyrics?.id == doc.id, self.snapshot?.preferenceKey == trackKey else { return }
             self.lyrics = translated
+            self.syncActiveLine()
             self.saveCurrentTrackPreference(cachedDoc: translated)
         }
     }
@@ -767,11 +799,15 @@ public final class AppCoordinator {
 
     private func syncActiveLine() {
         guard let snap = snapshot, let doc = lyrics, !doc.lines.isEmpty else { return }
+        let now = Date()
+        let offset = trackOffsetMs + defaultLeadOffsetMs + effectiveGlobalAndRouteOffsetMs
+        let ids = vocalTimeline.activeIDs(at: snap.currentPosition(at: now) + offset / 1000)
+        if ids != activeVoiceIDs { activeVoiceIDs = ids }
         let newIndex = syncClock.activeLineIndex(
             in: doc,
             snapshot: snap,
             trackOffsetMs: trackOffsetMs + defaultLeadOffsetMs,
-            routeOffsetMs: effectiveGlobalAndRouteOffsetMs
+            routeOffsetMs: effectiveGlobalAndRouteOffsetMs, at: now
         )
         if newIndex != activeLineIndex {
             activeLineIndex = newIndex
@@ -782,6 +818,26 @@ public final class AppCoordinator {
     }
 
     // MARK: - SwiftData Persistence
+    private func resolveTrackPreference(_ snap: PlaybackSnapshot) -> TrackPreference? {
+        if let current = fetchTrackPreference(trackKey: snap.preferenceKey) { return current }
+        let old = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
+        guard let context = modelContext, let record = fetchTrackPreference(trackKey: old),
+              let data = record.cachedLyricsJSON,
+              let doc = try? JSONDecoder().decode(LyricsDocument.self, from: data),
+              snap.matchesLegacyRecording(doc),
+              LyricMatch(title: snap.title, artist: snap.artist, duration: snap.duration).verified(doc)
+        else { return nil }
+        // Move once, never duplicate an ambiguous old setting across services.
+        record.trackKey = snap.preferenceKey
+        do {
+            try context.save()
+            return record
+        } catch {
+            record.trackKey = old
+            return nil
+        }
+    }
+
     private func fetchTrackPreference(trackKey: String) -> TrackPreference? {
         guard let context = modelContext else { return nil }
         let descriptor = FetchDescriptor<TrackPreference>(
@@ -792,7 +848,7 @@ public final class AppCoordinator {
 
     private func saveCurrentTrackPreference(lockedID: String? = nil, cachedDoc: LyricsDocument? = nil) {
         guard let context = modelContext, let snap = snapshot else { return }
-        let key = TitleNormalizer.canonicalTrackKey(title: snap.title, artist: snap.artist)
+        let key = snap.preferenceKey
         let pref = fetchTrackPreference(trackKey: key) ?? TrackPreference(trackKey: key)
         pref.isInstrumental = isMarkedInstrumental
         pref.isFavorite = isFavorite

@@ -75,23 +75,26 @@ public final class LyricsFetcher: Sendable {
     }
 
     static func ranked(_ docs: [LyricsDocument], duration: Double) -> [LyricsDocument] {
-        func score(_ doc: LyricsDocument) -> (Double, Int, Int, Int, String) {
-            let words = doc.lines.contains { !$0.words.isEmpty }
-            let bilingual = doc.lines.contains { $0.translatedText?.isEmpty == false }
-            return (abs(doc.duration - duration), words ? 0 : 1, bilingual ? 0 : 1, -doc.lines.count, doc.id)
+        func score(_ doc: LyricsDocument) -> (Double, Int, Int, Int, Int, String) {
+            let words = doc.lines.contains { $0.hasWordTiming }
+            let bilingual = doc.vocalLines.contains { $0.translatedText?.isEmpty == false }
+            let roles = doc.lines.contains { $0.companions != nil || $0.voice?.agent != nil || $0.voice?.background == true }
+            return (abs(doc.duration - duration), words ? 0 : 1, roles ? 0 : 1, bilingual ? 0 : 1, -doc.lines.count, doc.id)
         }
         var seen = Set<String>()
         var sorted = docs.sorted { score($0) < score($1) }.filter { seen.insert($0.id).inserted }
         if var top = sorted.first, !top.isChineseSong,
            let donor = sorted.dropFirst().first(where: { doc in
-               doc.lines.contains { $0.translatedText != nil } && LyricMatch.sameBody(doc, top)
+               doc.vocalLines.contains { $0.translatedText != nil } && LyricMatch.sameBody(doc, top)
            }) {
-            for i in top.lines.indices where top.lines[i].translatedText == nil {
-                let line = top.lines[i]
-                if let other = donor.lines.first(where: {
+            let donors = donor.vocalLines
+            var values: [UUID: String] = [:]
+            for line in top.vocalLines where line.translatedText == nil {
+                if let other = donors.first(where: {
                     abs($0.startTime - line.startTime) < 0.8 && $0.text == line.text
-                }) { top.lines[i].translatedText = other.translatedText }
+                }) { values[line.id] = other.translatedText }
             }
+            top = top.updatingTranslations(values)
             sorted[0] = top
         }
         return sorted
@@ -155,7 +158,7 @@ public final class LyricsFetcher: Sendable {
             let lines = LyricsParser.parseTTML(ttmlData)
             guard !lines.isEmpty else { return nil }
 
-            let hasWordSync = lines.contains { !$0.words.isEmpty }
+            let hasWordSync = lines.contains { $0.hasWordTiming }
             let durLabel = duration > 0 ? " (\(Self.formatDuration(duration)))" : ""
             return LyricsDocument(
                 id: "betterlyrics_\(TitleNormalizer.canonicalTrackKey(title: title, artist: artist))",

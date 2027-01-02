@@ -310,7 +310,7 @@ struct FullScreenLyricsView: View {
             guard let snap = coordinator.snapshot else { return }
             Task {
                 await coordinator.manualSearch(title: snap.title, artist: snap.artist)
-                guard coordinator.snapshot?.importKey == snap.importKey,
+                guard coordinator.snapshot?.preferenceKey == snap.preferenceKey,
                       !coordinator.usingImportedLyrics,
                       let first = coordinator.candidateLyrics.first else { return }
                 coordinator.selectCandidateLyric(first)
@@ -969,6 +969,32 @@ struct FullScreenLyricsView: View {
         }
     }
 
+    private func vocalRow(_ line: LyricLine, index idx: Int, totalOffsetMs: Double) -> some View {
+        BeautifulLyricRow(
+            line: line,
+            index: idx,
+            isActive: line.voice == nil ? coordinator.activeLineIndex == idx : coordinator.activeVoiceIDs.contains(line.id),
+            activeIndex: coordinator.activeLineIndex,
+            snapshot: coordinator.snapshot,
+            offsetMs: totalOffsetMs,
+            baseFontSize: baseFontSize,
+            showTranslation: coordinator.showTranslation && !coordinator.isChineseSong,
+            isBrowsing: isUserScrollingLyrics,
+            disableWordByWord: coordinator.disableWordByWord,
+            convertToTraditional: coordinator.convertSimplifiedToTraditional
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            scrollIdleTask?.cancel()
+            scrollIdleTask = nil
+            withAnimation(.spring(duration: 0.45, bounce: 0.0)) {
+                isUserScrollingLyrics = false
+            }
+            coordinator.seek(to: line.startTime)
+        }
+    }
+
     // MARK: - Immersive Scrolling Lyrics Canvas
     private func lyricsScrollCanvas(visible: Bool) -> some View {
         Group {
@@ -994,27 +1020,11 @@ struct FullScreenLyricsView: View {
                             ForEach(doc.lines.indices, id: \.self) { idx in
                                 let line = doc.lines[idx]
                                 VStack(alignment: .leading, spacing: 26) {
-                                    BeautifulLyricRow(
-                                        line: line,
-                                        index: idx,
-                                        activeIndex: coordinator.activeLineIndex,
-                                        snapshot: coordinator.snapshot,
-                                        offsetMs: totalOffsetMs,
-                                        baseFontSize: baseFontSize,
-                                        showTranslation: coordinator.showTranslation && !coordinator.isChineseSong,
-                                        isBrowsing: isUserScrollingLyrics,
-                                        disableWordByWord: coordinator.disableWordByWord,
-                                        convertToTraditional: coordinator.convertSimplifiedToTraditional
-                                    )
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                        scrollIdleTask?.cancel()
-                                        scrollIdleTask = nil
-                                        withAnimation(.spring(duration: 0.45, bounce: 0.0)) {
-                                            isUserScrollingLyrics = false
+                                    VStack(spacing: 7) {
+                                        vocalRow(line, index: idx, totalOffsetMs: totalOffsetMs)
+                                        ForEach(line.companions ?? []) { part in
+                                            vocalRow(part, index: idx, totalOffsetMs: totalOffsetMs)
                                         }
-                                        coordinator.seek(to: line.startTime)
                                     }
 
                                     // Instrumental interlude slot: ONLY for real musical gaps >= 5.0s after vocal ends
@@ -1218,6 +1228,10 @@ struct FullScreenLyricsView: View {
     }
 
     private static func estimatedVocalEnd(for line: LyricLine, nextStart: TimeInterval) -> TimeInterval {
+        if line.voice != nil {
+            let backingEnd = line.companions?.map(\.endTime).max() ?? line.endTime
+            return min(nextStart, max(line.endTime, backingEnd))
+        }
         if let lastWordEnd = line.words.last?.endTime {
             return min(nextStart, lastWordEnd)
         }
@@ -1447,6 +1461,7 @@ private struct BeautifulLyricRow: View {
     @Environment(\.colorSchemeContrast) private var contrast
     let line: LyricLine
     let index: Int
+    let isActive: Bool
     let activeIndex: Int?
     let snapshot: PlaybackSnapshot?
     let offsetMs: Double
@@ -1472,7 +1487,10 @@ private struct BeautifulLyricRow: View {
         return result
     }
 
+    private var rightAligned: Bool { line.voice?.secondary ?? isBackgroundVocal }
+
     private var isBackgroundVocal: Bool {
+        if let voice = line.voice { return voice.background }
         let t = line.text.trimmingCharacters(in: .whitespaces)
         return (t.hasPrefix("(") && t.hasSuffix(")")) || (t.hasPrefix("（") && t.hasSuffix("）"))
     }
@@ -1484,10 +1502,6 @@ private struct BeautifulLyricRow: View {
 
     private var absDistance: Int {
         abs(signedDistance)
-    }
-
-    private var isActive: Bool {
-        activeIndex == index
     }
 
     private var targetOpacity: Double {
@@ -1547,16 +1561,18 @@ private struct BeautifulLyricRow: View {
 
     var body: some View {
         let fontSize = isBackgroundVocal ? baseFontSize * 0.78 : baseFontSize
-        let rowAlignment: HorizontalAlignment = isBackgroundVocal ? .trailing : .leading
-        let textAlignment: TextAlignment = isBackgroundVocal ? .trailing : .leading
+        let rowAlignment: HorizontalAlignment = rightAligned ? .trailing : .leading
+        let textAlignment: TextAlignment = rightAligned ? .trailing : .leading
 
         VStack(alignment: rowAlignment, spacing: 6) {
             if isActive, !disableWordByWord, !line.words.isEmpty, let snapshot {
+                let rendered = displayText(line.text)
                 // Exact syllable-level sweep ONLY when the lyric source provides real word timestamps
                 TimelineView(.animation(minimumInterval: 1.0 / 60, paused: layerHidden || !snapshot.isPlaying)) { timeline in
                     let pos = snapshot.currentPosition(at: timeline.date, offsetMs: offsetMs)
                     AppleMusicSweepText(
                         line: line,
+                        renderedText: rendered,
                         currentPosition: pos,
                         fontSize: fontSize,
                         textAlignment: textAlignment
@@ -1581,11 +1597,12 @@ private struct BeautifulLyricRow: View {
                     .shadow(color: isActive ? LFDesign.inverseLabel.opacity(0.24) : .clear, radius: isActive ? 4 : 0, y: isActive ? 1 : 0)
             }
         }
-        .frame(maxWidth: .infinity, alignment: isBackgroundVocal ? .trailing : .leading)
-        .scaleEffect(targetScale, anchor: isBackgroundVocal ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: rightAligned ? .trailing : .leading)
+        .scaleEffect(targetScale, anchor: rightAligned ? .trailing : .leading)
         .offset(y: targetOffsetY)
         .blur(radius: targetBlur)
         .animation(layerHidden ? nil : .spring(duration: 0.44, bounce: 0.05).delay(cascadeDelay), value: activeIndex)
+        .animation(layerHidden ? nil : .easeOut(duration: 0.16), value: isActive)
         .animation(.easeOut(duration: 0.24), value: isBrowsing)
     }
 }
@@ -1593,6 +1610,7 @@ private struct BeautifulLyricRow: View {
 /// Apple Music Sing-style 60fps feathered horizontal glow sweep across wrapped lines.
 private struct AppleMusicSweepText: View {
     let line: LyricLine
+    let renderedText: String
     let currentPosition: TimeInterval
     let fontSize: CGFloat
     let textAlignment: TextAlignment
@@ -1630,7 +1648,7 @@ private struct AppleMusicSweepText: View {
     }
 
     var body: some View {
-        let text = line.text
+        let text = renderedText
         let total = Double(max(1, text.count))
         let feather = max(3.5, total * 0.14)
         let head = normalizedProgress * (total + feather)

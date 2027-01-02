@@ -186,6 +186,7 @@ public final class AppleMusicMonitor {
         let position = sample.isFinite ? max(0, sample) : 0
         let snapshot = PlaybackSnapshot(
             trackID: String(item.persistentID),
+            storeID: item.playbackStoreID,
             title: title,
             artist: item.artist ?? "",
             album: item.albumTitle ?? "",
