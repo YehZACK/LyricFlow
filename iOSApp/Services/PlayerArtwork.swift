@@ -31,7 +31,10 @@ import ImageIO
                 kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1024,
                 kCGImageSourceShouldCacheImmediately: true]
             guard let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-            return UIImage(cgImage: bitmap)
+            let original = UIImage(cgImage: bitmap)
+            // Warm the same in-memory crop cache as local Apple Music covers.
+            _ = VinylArtwork.cover(original)
+            return original
         }
         pending[url] = job
         let image = await job.value

@@ -38,8 +38,6 @@ struct ArtistVinyl: View {
                     .frame(width: d * 0.505, height: d * 0.505)
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(.black.opacity(0.22), lineWidth: 0.7))
-                    .padding(3)
-                    .background(.black.opacity(0.5), in: Circle())
                     .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
                 VinylSurface(finish: finish, tint: tint, visible: visible && inViewport && !editing,
                              playing: playing, motionEnabled: motion, label: center)
@@ -108,8 +106,8 @@ struct ArtistVinyl: View {
     private var label: some View {
         ZStack {
             Color(white: 0.14)
-            if let image = coordinator.artworkImage {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let image = coordinator.vinylArtwork {
+                VinylLabelImage(image: image)
             } else {
                 Image(systemName: "person.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.7))
             }

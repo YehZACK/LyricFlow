@@ -1,6 +1,17 @@
 # AurisMUSIC
 
-**v2.0.39（Build 47）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+**v2.0.40（Build 48）** · iPhone 同步歌詞與外語歌詞繁中翻譯。內部專案名稱與 Scheme 保留 LyricFlow。iOS 17 起，玻璃效果需 Xcode 26 與 iOS 26。
+
+## 2.0.40 黑膠圖片裁切
+
+- 藝人簡介、設定預覽與黑膠播放器共用滿版裁切。唱片中央圖片多延伸 4%，封套多延伸 3%。播放器保留歌名、藝人、雙細線和軸心。一般封面和背景取色仍使用原圖。
+- 背景工作會從四邊檢查白色或近白色（RGB 各通道至少 242）、透明像素（Alpha 至多 10）及純色邊條（至少 94% 的像素符合，色差至多 18）。剩餘區域小於原圖 30% 時放棄去邊。直式人像稍微向上取景，人臉定位受限於內容邊界。
+- 以原圖為鍵快取黑膠用封面，藝人照沿用人像快取。切歌時會檢查圖片身分，避免過期的裁切結果覆蓋新圖。
+- 離線測試可在專案根目錄執行。UIKit 可用時另外驗證 CoreGraphics 裁切與快取。
+
+```sh
+swiftc iOSApp/Services/VinylTrim.swift Tests/VinylTrimChecks.swift -o /tmp/AurisTrim && /tmp/AurisTrim
+```
 
 ## 2.0.39 逐字歌詞與黑膠播放器
 

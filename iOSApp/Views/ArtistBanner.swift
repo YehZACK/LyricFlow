@@ -15,24 +15,11 @@ struct ArtistBanner: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
+        ZStack {
+            Color.clear
             if let portrait {
-                let crop = ArtistFraming(image: portrait.image.size, canvas: proxy.size, faces: portrait.faces, circular: true)
-                ZStack(alignment: .topLeading) {
-                    if crop.needsBackdrop {
-                        Image(uiImage: portrait.image)
-                            .resizable().scaledToFill()
-                            .frame(width: proxy.size.width, height: proxy.size.height)
-                            .blur(radius: 12, opaque: true).brightness(-0.32)
-                    }
-                    Image(uiImage: portrait.image)
-                        .resizable()
-                        .frame(width: crop.frame.width, height: crop.frame.height)
-                        .offset(x: crop.frame.minX, y: crop.frame.minY)
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-                .clipped()
-                .transition(.opacity)
+                VinylLabelImage(image: portrait.image)
+                    .transition(.opacity)
             }
         }
         .task(id: portraitKey) {
@@ -188,7 +175,6 @@ struct ArtistBanner: View {
 
 private struct Portrait {
     let image: UIImage
-    let faces: CGRect?
 
     static func load(_ url: URL) async -> Portrait? {
         let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 6)
@@ -214,24 +200,32 @@ private struct Portrait {
         }
         guard rendered, let fraction = VinylPortraitMat.fraction(pixels) else { return nil }
         let side = floor(short * fraction)
+        guard side * side >= 0.30 * CGFloat(image.width * image.height) else { return nil }
         return image.cropping(to: CGRect(x: floor((CGFloat(image.width) - side) / 2),
                                          y: floor((CGFloat(image.height) - side) / 2),
                                          width: side, height: side))
     }
 
     static func decode(_ data: Data) async -> Portrait? {
+        let worker = Task.detached(priority: .userInitiated) { decodeBitmap(data) }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+    }
+
+    private static func decodeBitmap(_ data: Data) -> Portrait? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: 1400
         ]
         guard let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               bitmap.width >= 300, bitmap.height >= 180 else { return nil }
-        if let centered = unpaddedPortrait(bitmap) {
-            // Already composed for a circle. Re-centering on a face exposes the mat again.
-            return Portrait(image: UIImage(cgImage: centered), faces: nil)
-        }
+        guard !Task.isCancelled else { return nil }
         let detect = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cgImage: bitmap, options: [:]).perform([detect])
         var bounds = CGRect.null
@@ -239,6 +233,12 @@ private struct Portrait {
             let box = face.boundingBox
             bounds = bounds.union(CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height))
         }
-        return Portrait(image: UIImage(cgImage: bitmap), faces: bounds.isNull ? nil : bounds)
+        guard !Task.isCancelled else { return nil }
+        var square = VinylArtwork.square(bitmap, portrait: true, faces: bounds.isNull ? nil : bounds)
+        // Retain the radial detector for light circular social previews which
+        // have a textured outer mat and no rectangular bars.
+        if square === bitmap, let centered = unpaddedPortrait(bitmap) { square = centered }
+        guard !Task.isCancelled else { return nil }
+        return Portrait(image: UIImage(cgImage: square))
     }
 }

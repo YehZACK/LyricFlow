@@ -96,7 +96,7 @@ struct RecordDeck: View {
     private var face: RecordFace {
         let track = coordinator.snapshot
         return RecordFace(key: track?.preferenceKey ?? "", title: track?.title ?? "AurisMUSIC",
-                          artist: track?.artist ?? "", image: coordinator.artworkImage, palette: coordinator.artworkPalette)
+                          artist: track?.artist ?? "", image: coordinator.vinylArtwork, palette: coordinator.artworkPalette)
     }
 
     private func arm(_ time: Double) -> Double {
@@ -206,13 +206,15 @@ struct RecordDeck: View {
             LinearGradient(colors: [record.palette.primary, record.palette.base], startPoint: .top, endPoint: .bottom)
             if let image = record.image {
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFill()
+                    .scaleEffect(1.03)
+                    .frame(width: side, height: side).clipped()
                     .id(ObjectIdentifier(image)).transition(.opacity)
             } else {
                 Image(systemName: "music.note").font(.system(size: side * 0.25)).foregroundStyle(.white.opacity(0.6))
             }
         }
         .frame(width: side, height: side).clipped()
-        .overlay(Rectangle().strokeBorder(.white.opacity(0.28), lineWidth: 0.65))
+        .overlay(Rectangle().strokeBorder(.black.opacity(0.17), lineWidth: 0.5))
         .overlay(alignment: .leading) {
             LinearGradient(colors: [.black.opacity(0.26), .white.opacity(0.17), .clear],
                            startPoint: .leading, endPoint: .trailing).frame(width: side * 0.025)
@@ -268,10 +270,11 @@ private struct PressedDisc: View {
     private var label: some View {
         ZStack {
             Circle().fill(record.palette.primary)
-            Circle().fill(.black.opacity(0.44))
-            ForEach([0.01, 0.023], id: \.self) { inset in
-                Circle().strokeBorder(.white.opacity(0.84), lineWidth: 0.55).padding(d * inset)
+            if let image = record.image {
+                VinylLabelImage(image: image)
             }
+            Circle().fill(record.palette.base.opacity(0.35))
+            Circle().fill(.black.opacity(0.52))
             Text(record.title).font(.system(size: d * 0.053, weight: .black))
                 .frame(width: d * 0.31).lineLimit(2).minimumScaleFactor(0.62).offset(y: -d * 0.078)
             Text(record.artist).font(.system(size: d * 0.039, weight: .bold))
@@ -279,6 +282,9 @@ private struct PressedDisc: View {
         }
         .foregroundStyle(.white).multilineTextAlignment(.center)
         .frame(width: d * 0.46, height: d * 0.46)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(.white.opacity(0.42), lineWidth: 0.5))
+        .overlay(Circle().inset(by: d * 0.016).strokeBorder(.white.opacity(0.32), lineWidth: 0.45))
     }
 
 }

@@ -63,6 +63,7 @@ public final class AppCoordinator {
     public var upNextTrack: UpNextTrackInfo?
     public var upNextQueue: [UpNextTrackInfo] = []
     public var artworkImage: UIImage?
+    private(set) var vinylArtwork: UIImage?
     public var blurredArtworkImage: UIImage?
     public var artworkPalette: ArtworkPalette = .fallback
 
@@ -299,6 +300,7 @@ public final class AppCoordinator {
         guard artworkImage !== image else { return }
         artworkPreparation?.cancel()
         artworkImage = image
+        vinylArtwork = nil
         guard let image else {
             artworkPalette = .fallback
             blurredArtworkImage = nil
@@ -306,11 +308,13 @@ public final class AppCoordinator {
             return
         }
         artworkPreparation = Task { [weak self] in
-            let worker = Task.detached(priority: .userInitiated) { () -> (ArtworkPalette, UIImage?)? in
+            let worker = Task.detached(priority: .userInitiated) { () -> (ArtworkPalette, UIImage?, UIImage)? in
                 guard !Task.isCancelled else { return nil }
                 let palette = ArtworkColorExtractor.extractPalette(from: image)
                 guard !Task.isCancelled else { return nil }
-                return (palette, ArtworkColorExtractor.makePreBlurredBackdrop(from: image))
+                let square = VinylArtwork.cover(image)
+                guard !Task.isCancelled else { return nil }
+                return (palette, ArtworkColorExtractor.makePreBlurredBackdrop(from: image), square)
             }
             let output = await withTaskCancellationHandler {
                 await worker.value
@@ -320,6 +324,7 @@ public final class AppCoordinator {
             guard let self, !Task.isCancelled, self.artworkImage === image, let output else { return }
             self.artworkPalette = output.0
             self.blurredArtworkImage = output.1
+            self.vinylArtwork = output.2
         }
     }
 
